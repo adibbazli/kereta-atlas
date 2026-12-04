@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { addDays, duration, tripsCost } from "../activity";
 import { clock, n } from "../format";
 import { loadPrices, rm, tripFuel, type FuelBasis } from "../fuel";
-import { findHome, groupJourneys, journeyPoints, stay, viaStops, type Journey, type Stop } from "../journeys";
+import { findHome, groupJourneys, journeyPoints, near, stay, viaStops, type Journey, type Stop } from "../journeys";
 import { useCar } from "../car";
 import { useFar, type Far, type FarOf } from "../far";
 import { usePlaces, type Places } from "../places";
@@ -69,6 +69,16 @@ function stopName(s: Stop | undefined, places: Places) {
   if (s.isHome) return "Home";
   return pointName(s.loc, places);
 }
+/**
+ * Where the car is, named the way trip stops are: "Home" near home (with the place's own name underneath),
+ * else the place name. `sub` is null when there's nothing more to say.
+ */
+export function usePlaceName(loc: Location | null | undefined, home: Location | null) {
+  const places = usePlaces([loc]);
+  const name = pointName(loc, places);
+  return home && near(loc, home) ? { title: "Home", sub: places.get(loc) ? name : null } : { title: name, sub: null };
+}
+
 /** Lower-case "home" mid-sentence. */
 const inline = (name: string) => (name === "Home" ? "home" : name);
 

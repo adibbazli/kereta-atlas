@@ -61,7 +61,7 @@ export function metres(a: Location, b: Location) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.latitude * r) * Math.cos(b.latitude * r) * Math.sin(dLon / 2) ** 2;
   return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
 }
-const near = (a?: Location | null, b?: Location | null) => !!a && !!b && metres(a, b) < SAME_PLACE_M;
+export const near = (a?: Location | null, b?: Location | null) => !!a && !!b && metres(a, b) < SAME_PLACE_M;
 
 /** A park counts as a night when the car sat through this hour (local time)… */
 const NIGHT_HOUR = 3;

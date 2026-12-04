@@ -8,7 +8,7 @@ import { Card, Empty, Segmented, Spinner, Stat } from "../components/ui";
 import { ago, dateTime, isoDate, isPeriod, n, periodBounds, rangeDays, shortDate } from "../format";
 import { FuelCost } from "../components/FuelCost";
 import { ActivityCard, periodName, TripAverage } from "../components/TripWeek";
-import { fuelFlag, JourneyDetail, RecentTrips, TripsCard, useJourneys, useTripTitle } from "../components/Journeys";
+import { fuelFlag, JourneyDetail, RecentTrips, TripsCard, useJourneys, usePlaceName, useTripTitle } from "../components/Journeys";
 import type { Journey } from "../journeys";
 import { fuelBasis, tripFuel, type FuelBasis } from "../fuel";
 import type { Location as Loc, Trip, TripRange } from "../types";
@@ -70,12 +70,16 @@ export function Location() {
 }
 
 function ParkedAt({ loc }: { loc: Loc | null }) {
+  const { history, trips } = useCar();
+  const { home } = useJourneys(undefined, history.data ?? trips.data);
+  const place = usePlaceName(loc, home);
   return (
     <Card title={<><MapPin size={16} /> Parked at</>}>
       {loc ? (
         <div className="stack-sm">
-          <div className="coords">
-            {loc.latitude.toFixed(5)}, {loc.longitude.toFixed(5)}
+          <div className="parked-place">
+            <span className="coords">{place.title}</span>
+            {place.sub && <span className="muted small">{place.sub}</span>}
           </div>
           <p className="muted small">Position from {ago(loc.updatedAt)} · {dateTime(loc.updatedAt)}</p>
           <MapView points={[loc]} />

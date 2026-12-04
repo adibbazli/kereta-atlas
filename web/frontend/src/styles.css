@@ -469,3 +469,4 @@ input:focus { border-color: var(--text); }
 @keyframes slide-in-left { from { transform: translateX(-24%); opacity: 0; } }
 @keyframes slide-in-right { from { transform: translateX(24%); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .swipe-pane.slide-older, .swipe-pane.slide-newer { animation: none; } }
+.parked-place { display: flex; flex-direction: column; gap: 2px; }
