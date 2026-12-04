@@ -60,7 +60,7 @@ type CarCtx = {
   signOut: () => Promise<void>;
 };
 
-const DEFAULT_TRIP_RANGE: TripRange = { preset: "7", from: "", to: "" };
+const DEFAULT_TRIP_RANGE: TripRange = { preset: "week", from: "", to: "", back: 0 };
 /** Calendar days of history loaded by default: from midnight 90 days ago, so a full 90 × 24 h is always covered. */
 const HISTORY_DAYS = 91;
 /** When older weeks are asked for, history grows by at least this much per request. */

@@ -98,8 +98,11 @@ export type Trip = {
   fuelFlag?: "missing" | "refuel" | "low" | "high" | null;
 };
 
-/** Trip filter. Presets are relative to today, so Refresh keeps them current. Dates are local YYYY-MM-DD. */
-export type TripRange = { preset: "7" | "30" | "90" | "custom"; from: string; to: string };
+/**
+ * Trip filter. Presets are relative to today, so Refresh keeps them current. Dates are local YYYY-MM-DD.
+ * "week" is a Monday-start calendar week: this one (up to today), or `back` weeks earlier.
+ */
+export type TripRange = { preset: "week" | "30" | "90" | "custom"; from: string; to: string; back?: number };
 
 /** Weekly pump prices from data.gov.my, RM per litre. `date` is the first day each price applies. */
 export type FuelPrices = {

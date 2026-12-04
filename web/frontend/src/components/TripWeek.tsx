@@ -1,12 +1,12 @@
 import { ArrowDown, ArrowUp, BarChart3, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 
-import { addDays, barDays, change, duration, periodStats, spanLabel, tripsCost, weekLabel, weekStart, weekStats, type Metric, type Stats } from "../activity";
+import { addDays, barDays, change, duration, periodStats, spanLabel, weekLabel, weekStart, weekStats, type Metric, type Stats } from "../activity";
 import { useCar } from "../car";
 import { n, rangeMs } from "../format";
-import { fuelBasis, loadPrices, rm } from "../fuel";
-import type { FuelPrices, TripRange } from "../types";
-import { Card, Segmented, Spinner, Stat } from "./ui";
+import { fuelBasis } from "../fuel";
+import type { TripRange } from "../types";
+import { Card, Segmented, Spinner } from "./ui";
 import { fmtMetric, WeekChart } from "./WeekChart";
 
 /** How far back the activity chart can be swiped. */
@@ -135,39 +135,34 @@ export function TripAverage({ onOpen }: { onOpen: () => void }) {
  * Trip activity chart, following the date range: 7 days shows one Monday-start week (a bar per day, swipe for
  * earlier weeks); 30, 90 and custom ranges show a bar per week of the range (W1, W2, …).
  */
-export function ActivityCard({ range }: { range: TripRange }) {
+export function ActivityCard({ range, onRangeChange }: { range: TripRange; onRangeChange: (r: TripRange) => void }) {
   const [metric, setMetric] = useState<Metric>("km");
-  return range.preset === "7" ? <WeekView metric={metric} setMetric={setMetric} /> : <PeriodView range={range} metric={metric} setMetric={setMetric} />;
+  return range.preset === "week" ? (
+    <WeekView back={range.back ?? 0} setBack={(back) => onRangeChange({ ...range, back })} metric={metric} setMetric={setMetric} />
+  ) : (
+    <PeriodView range={range} metric={metric} setMetric={setMetric} />
+  );
 }
 
-function WeekView({ metric, setMetric }: { metric: Metric; setMetric: (m: Metric) => void }) {
-  const [back, setBack] = useState(0);
+export const weekName = (back: number) => (back === 0 ? "This week" : back === 1 ? "Last week" : `${back} weeks ago`);
+
+/** "This week" range: the week's chart. Swiping moves the whole range (totals, cost, trip list) a week at a time. */
+function WeekView({ back, setBack, metric, setMetric }: { back: number; setBack: (b: number) => void; metric: Metric; setMetric: (m: Metric) => void }) {
   const [day, setDay] = useState<number | null>(null);
   const [slide, setSlide] = useState<"older" | "newer" | null>(null);
-  const [prices, setPrices] = useState<FuelPrices>();
-  useEffect(() => {
-    loadPrices().then(setPrices, () => {});
-  }, []);
-
   const now = Date.now();
   const start = addDays(weekStart(now), -7 * back);
   // The week before is needed for the comparison.
   const { history, basis, covered } = useHistory(addDays(start, -7));
-  const { cur, prev, cost } = useMemo(() => {
+  const { cur, prev } = useMemo(() => {
     const trips = history.data ?? [];
-    const end = addDays(start, 7);
-    const inWeek = trips.filter((t) => t.startedAt >= start && t.startedAt < end);
-    return {
-      cur: weekStats(trips, start, basis, now),
-      prev: weekStats(trips, addDays(start, -7), basis, now),
-      cost: prices ? tripsCost(inWeek, basis, prices.weeks) : null,
-    };
+    return { cur: weekStats(trips, start, basis, now), prev: weekStats(trips, addDays(start, -7), basis, now) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [history.data, start, basis, prices]);
+  }, [history.data, start, basis]);
 
   const go = (dir: "older" | "newer") => {
     if (dir === "older" ? back >= MAX_WEEKS_BACK : back <= 0) return;
-    setBack((b) => b + (dir === "older" ? 1 : -1));
+    setBack(back + (dir === "older" ? 1 : -1));
     setSlide(dir);
     setDay(null);
   };
@@ -203,9 +198,7 @@ function WeekView({ metric, setMetric }: { metric: Metric; setMetric: (m: Metric
     setTimeout(() => (drag.current = null), 0);
   };
 
-  const title = back === 0 ? "This week" : back === 1 ? "Last week" : `${back} weeks ago`;
-  const fuelText = (v: number) => approxL(cur, `${n(v, 1)} L`);
-  const consumption = cur.measuredKm > 0 ? (cur.measuredL / cur.measuredKm) * 100 : null;
+  const title = weekName(back);
 
   return (
     <Card title={<><BarChart3 size={16} /> Activity</>}>
@@ -243,26 +236,8 @@ function WeekView({ metric, setMetric }: { metric: Metric; setMetric: (m: Metric
           </div>
         </div>
         {covered && <BarReadout stats={cur} index={day} />}
-        <p className="muted small">Swipe the chart right for earlier weeks, left to come back. Weeks start on Monday.</p>
+        <p className="muted small">Swipe the chart right for earlier weeks, left to come back. Everything below follows the week shown.</p>
 
-        {covered && (
-          <div className="grid stats">
-            <Stat label="Driving time" value={duration(cur.minutes)} sub={`${n(cur.trips)} ${cur.trips === 1 ? "trip" : "trips"}`} />
-            <Stat label="Distance" value={`${n(cur.km, 1)} km`} sub={`${fmtMetric(cur.avg.km, "km")} a day`} />
-            <Stat
-              label="Fuel used"
-              value={cur.trips ? fuelText(cur.litres) : "—"}
-              sub={cur.unmeasured ? `${cur.unmeasured} ${cur.unmeasured === 1 ? "trip" : "trips"} without a reading` : cur.estimatedL ? `Incl. ≈ ${n(cur.estimatedL, 1)} L estimated` : undefined}
-            />
-            <Stat label="Avg consumption" value={consumption != null ? `${n(consumption, 1)} L/100 km` : "—"} sub={consumption ? `${n(100 / consumption, 1)} km/L` : undefined} />
-            <Stat
-              label="Fuel cost · BUDI95"
-              value={cost ? `${cur.estimatedL ? "≈ " : ""}${rm(cost.cost)}` : "—"}
-              sub={cost && cost.ron95 > cost.cost + 0.005 ? `${rm(cost.ron95)} at unsubsidised RON95` : !prices ? "Prices not loaded" : undefined}
-            />
-            <Stat label="Avg speed" value={cur.minutes > 0 ? `${n(cur.km / (cur.minutes / 60))} km/h` : "—"} sub="While driving" />
-          </div>
-        )}
       </div>
     </Card>
   );

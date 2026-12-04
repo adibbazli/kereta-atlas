@@ -65,15 +65,20 @@ const parseDay = (s: string) => {
   return new Date(y, m - 1, d);
 };
 
-/** The days a range covers, as dates. Presets count back from today, today included. */
-export function rangeDays(r: { preset: string; from: string; to: string }, today = new Date()) {
+/** The days a range covers, as dates. Presets count back from today, today included; "week" runs Monday to Sunday (or today). */
+export function rangeDays(r: { preset: string; from: string; to: string; back?: number }, today = new Date()) {
   if (r.preset === "custom") return { from: r.from, to: r.to };
+  if (r.preset === "week") {
+    const y = today.getFullYear(), m = today.getMonth(), d = today.getDate() - ((today.getDay() + 6) % 7) - 7 * (r.back ?? 0);
+    const sunday = new Date(y, m, d + 6);
+    return { from: isoDate(new Date(y, m, d)), to: isoDate(sunday > today ? today : sunday) };
+  }
   const from = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (Number(r.preset) - 1));
   return { from: isoDate(from), to: isoDate(today) };
 }
 
 /** Start of the first day to end of the last (capped at now), in epoch ms. */
-export function rangeMs(r: { preset: string; from: string; to: string }, now = Date.now()) {
+export function rangeMs(r: { preset: string; from: string; to: string; back?: number }, now = Date.now()) {
   const { from, to } = rangeDays(r, new Date(now));
   const end = parseDay(to);
   end.setDate(end.getDate() + 1);

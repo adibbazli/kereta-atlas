@@ -7,7 +7,7 @@ import { MapView } from "../components/MapView";
 import { Card, Empty, Segmented, Spinner, Stat } from "../components/ui";
 import { ago, clock, dateTime, isoDate, n, rangeDays, shortDate } from "../format";
 import { FuelCost } from "../components/FuelCost";
-import { ActivityCard, TripAverage } from "../components/TripWeek";
+import { ActivityCard, TripAverage, weekName } from "../components/TripWeek";
 import { cachedSessions } from "../sessions";
 import { fuelBasis, tripFuel, type FuelBasis } from "../fuel";
 import type { Location as Loc, Trip, TripRange } from "../types";
@@ -33,7 +33,7 @@ const basisLabel = (b: FuelBasis) =>
   `${n(b.lPer100km, 1)} L/100 km (${b.source === "car" ? "the car’s average" : "this range’s measured average"})`;
 
 const PRESETS: { value: TripRange["preset"]; label: string }[] = [
-  { value: "7", label: "7 days" },
+  { value: "week", label: "This week" },
   { value: "30", label: "30 days" },
   { value: "90", label: "90 days" },
   { value: "custom", label: "Custom" },
@@ -62,7 +62,7 @@ export function Location() {
   };
   if (!status) return null;
   // Refuel trips are estimated from the car's average, else the measured average of the trips at hand.
-  const basis = fuelBasis(status.status.avgFuelLPer100km, trips.data ?? history.data);
+  const basis = fuelBasis(status.status.avgFuelLPer100km, history.data ?? trips.data);
   if (trip) return <TripDetail trip={trip} basis={basis} onBack={() => setTrip(null)} />;
   if (activity) return <Activity basis={basis} onBack={() => open(false)} onTrip={setTrip} />;
 
@@ -118,7 +118,7 @@ function Activity({ basis, onBack, onTrip }: { basis: FuelBasis | null; onBack: 
 
       <RangePicker range={trips.range} onChange={loadTrips} />
 
-      <ActivityCard range={trips.range} />
+      <ActivityCard range={trips.range} onRangeChange={loadTrips} />
 
       {trips.data && <Summary trips={trips.data} basis={basis} />}
 
@@ -224,6 +224,7 @@ function TripDetail({ trip, basis, onBack }: { trip: Trip; basis: FuelBasis | nu
 }
 
 function rangeLabel(r: TripRange) {
+  if (r.preset === "week") return weekName(r.back ?? 0).toLowerCase();
   if (r.preset !== "custom") return `last ${r.preset} days`;
   return r.from === r.to ? shortDate(r.from) : `${shortDate(r.from)} – ${shortDate(r.to)}`;
 }
@@ -257,7 +258,7 @@ function RangePicker({ range, onChange }: { range: TripRange; onChange: (r: Trip
           onChange={(p) => {
             if (p === "custom") return setCustom(true);
             setCustom(false);
-            onChange({ preset: p, from: "", to: "" });
+            onChange({ preset: p, from: "", to: "", back: 0 });
           }}
         />
         {custom && (
