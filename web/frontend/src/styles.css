@@ -372,13 +372,9 @@ input:focus { border-color: var(--text); }
 .warnings li.bad { color: var(--bad); font-weight: 600; }
 
 /* ---------- map ---------- */
-.mapview { height: 280px; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); z-index: 0; }
+/* Full-colour tiles in both themes (Esri World Street Map, see MapView.tsx); the empty-tile colour matches their land. */
+.mapview { height: 280px; border-radius: var(--radius-sm); overflow: hidden; background: #f2efe9; z-index: 0; }
 .mapview.route { height: min(62vh, 520px); }
-/* Muted, near-monochrome tiles; inverted for dark mode. Markers and the route keep their colours. */
-.mapview .leaflet-tile-pane { filter: grayscale(0.85) contrast(0.95) brightness(1.03); }
-@media (prefers-color-scheme: dark) {
-  .mapview .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(0.85) contrast(0.9); }
-}
 .mapview .leaflet-control-attribution { font-size: 10px; background: color-mix(in srgb, var(--surface) 80%, transparent); color: var(--muted); }
 .mapview .leaflet-control-attribution a { color: var(--muted); }
 .mapview .leaflet-bar a { background: var(--surface); color: var(--text); border-color: var(--line); }

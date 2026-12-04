@@ -30,6 +30,7 @@ import sealed
 from fuelprice import FuelPriceError, FuelPrices
 from gate import Gate, RateLimiter
 from places import Places
+from roads import Roads
 from live import LiveManager
 from timers import Timers
 from proton import client as proton
@@ -86,6 +87,7 @@ timers = Timers()
 live = LiveManager(INSTANCE / "live.json")
 fuel_prices = FuelPrices(INSTANCE / "fuelprice.json")
 places = Places(INSTANCE / "places.json")
+roads = Roads()
 
 
 def _load() -> Dict[str, Any]:
@@ -587,6 +589,18 @@ def track(vin):
     if not start or not end or end <= start:
         abort(400)
     return jsonify(g.client.trip_track(vin, start, end))
+
+
+@app.get("/api/vehicles/<vin>/route")
+@api
+def route(vin):
+    # The trip's track snapped to roads (roads.py). `km` is the distance the car reported, to catch bad matches.
+    start = request.args.get("start", type=int)
+    end = request.args.get("end", type=int)
+    km = request.args.get("km", type=float)
+    if not start or not end or end <= start:
+        abort(400)
+    return jsonify(roads.snap((vin, start, end), g.client.trip_track(vin, start, end), km))
 
 
 @app.post("/api/places")

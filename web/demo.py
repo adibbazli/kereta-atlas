@@ -179,19 +179,12 @@ class DemoClient:
         return sorted(out, key=lambda t: t["startedAt"], reverse=True)
 
     def trip_track(self, vin: str, start: int, end: int) -> List[Dict[str, float]]:
-        # Gently curved lines from the trip's start to its end, through its waypoint if it has one.
-        def leg(a, b):
-            (a_lat, a_lng), (b_lat, b_lng) = a, b
-            pts = []
-            for i in range(41):
-                f = i / 40
-                bend = 0.08 * f * (1 - f)
-                pts.append({"latitude": a_lat + (b_lat - a_lat) * f + (b_lng - a_lng) * bend,
-                            "longitude": a_lng + (b_lng - a_lng) * f - (b_lat - a_lat) * bend})
-            return pts
+        # Sparse fixes, like a car that reports its position now and then: start, the waypoint if any, end.
+        # The server's road matching (roads.py) turns them into the roads between.
+        pt = lambda c: {"latitude": c[0], "longitude": c[1]}
         for t in _demo_drives(start - 60_000, end):
             if abs(t["start"] - start) < 60_000:
-                return leg(t["from"], t["via"]) + leg(t["via"], t["to"])[1:] if t["via"] else leg(t["from"], t["to"])
+                return [pt(t["from"]), *([pt(t["via"])] if t["via"] else []), pt(t["to"])]
         return []
 
     def notices(self) -> List[Dict[str, Any]]:
