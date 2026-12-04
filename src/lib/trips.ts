@@ -22,7 +22,10 @@ export function dayLabel(ts: number) {
   return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 }
 
-/** A session is every trip that starts less than this long after the previous one: a 3 h stop is the same outing, 6 h starts a new session. */
+/**
+ * A session is every trip that starts less than this long after the last one ended (engine off to engine on):
+ * a 3 h stop is the same outing, 6 h parked starts a new session.
+ */
 export const SESSION_GAP_MS = 6 * 3_600_000;
 
 export type TripSession = {
@@ -41,7 +44,8 @@ export function groupBySession(trips: Trip[], gapMs = SESSION_GAP_MS): TripSessi
   const sessions: TripSession[] = [];
   for (const t of [...trips].sort((a, b) => a.startedAt - b.startedAt)) {
     let s = sessions.at(-1);
-    if (!s || t.startedAt - s.trips[s.trips.length - 1].startedAt >= gapMs)
+    // Measured from the session's latest engine-off (its start, if no trip reported an end).
+    if (!s || t.startedAt - (s.endedAt ?? s.trips[s.trips.length - 1].startedAt) >= gapMs)
       sessions.push((s = { key: t.id, startedAt: t.startedAt, trips: [], km: 0, minutes: 0 }));
     s.trips.push(t);
     s.km += t.distanceKm ?? 0;

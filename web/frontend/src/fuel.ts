@@ -1,3 +1,4 @@
+import { api } from "./api";
 import { isoDate, rangeMs } from "./format";
 import type { FuelPrices, Trip, TripRange } from "./types";
 
@@ -105,3 +106,10 @@ export function monthlyCost(trips: Trip[], range: TripRange, basis: FuelBasis | 
   for (const r of months.values()) r.projected = r.coverage > 0 ? r.cost / r.coverage : r.cost;
   return [...months.values()].sort((a, b) => b.month.localeCompare(a.month));
 }
+
+// The price list changes weekly; one fetch per page load is plenty.
+let cachedPrices: Promise<FuelPrices> | null = null;
+export const loadPrices = () =>
+  (cachedPrices ??= api<FuelPrices>("/api/fuel-prices").catch((e) => ((cachedPrices = null), Promise.reject(e))));
+
+export const rm = (v: number) => `RM ${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

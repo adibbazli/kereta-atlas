@@ -47,6 +47,10 @@ type CarCtx = {
   trips: Lazy<Trip[]> & { range: TripRange };
   /** Loads trips for the given range, or again for the current one. */
   loadTrips: (range?: TripRange) => void;
+  /** Trips from `since` up to now, for the weekly charts and the monthly estimate. Starts at the last 90 days. */
+  history: Lazy<Trip[]> & { since?: number };
+  /** Makes sure history reaches back to `since` (default: 90 days ago), fetching only the missing part. */
+  loadHistory: (since?: number) => void;
   notices: Lazy<Notice[]>;
   loadNotices: () => void;
   usage: Lazy<DataUsage>;
@@ -56,7 +60,28 @@ type CarCtx = {
   signOut: () => Promise<void>;
 };
 
-const DEFAULT_TRIP_RANGE: TripRange = { preset: "30", from: "", to: "" };
+const DEFAULT_TRIP_RANGE: TripRange = { preset: "7", from: "", to: "" };
+/** Calendar days of history loaded by default: from midnight 90 days ago, so a full 90 × 24 h is always covered. */
+const HISTORY_DAYS = 91;
+/** When older weeks are asked for, history grows by at least this much per request. */
+const HISTORY_STEP_MS = 28 * 86_400_000;
+/** The server caps one call at 366 days. */
+const MAX_SPAN_MS = 365 * 86_400_000;
+
+async function fetchTrips(vin: string, start: number, end: number) {
+  const out: Trip[] = [];
+  for (let to = end; to > start; to -= MAX_SPAN_MS) {
+    const from = Math.max(start, to - MAX_SPAN_MS);
+    out.push(...(await api<Trip[]>(vinPath(vin, `/trips?start=${from}&end=${to}`))));
+  }
+  return out;
+}
+/** Newest first, one trip per start time (ids include a list index, so they differ between calls). */
+function mergeTrips(...lists: Trip[][]) {
+  const byStart = new Map<number, Trip>();
+  for (const l of lists) for (const t of l) byStart.set(t.startedAt, t);
+  return [...byStart.values()].sort((a, b) => b.startedAt - a.startedAt);
+}
 
 const Ctx = createContext<CarCtx | null>(null);
 export const useCar = () => {
@@ -167,6 +192,8 @@ export function CarProvider(props: {
   const [pendingByVin, setPendingByVin] = useState<Record<string, Set<string>>>({});
   const [tripsByVin, setTrips] = useState<Record<string, Lazy<Trip[]> & { range: TripRange }>>({});
   const tripsReq = useRef(0);
+  const [historyByVin, setHistory] = useState<Record<string, Lazy<Trip[]> & { since?: number }>>({});
+  const historyBusy = useRef(new Set<string>());
   const [usageByVin, setUsage] = useState<Record<string, Lazy<DataUsage>>>({});
   const [notices, setNotices] = useState<Lazy<Notice[]>>({ loading: false });
   const [busy, setBusy] = useState<string | null>(null);
@@ -266,6 +293,29 @@ export function CarProvider(props: {
     },
     [vin, tripsByVin],
   );
+  const loadHistory = useCallback(
+    async (want?: number, reload = false) => {
+      const target = vin;
+      if (historyBusy.current.has(target)) return;
+      const cur = historyByVin[target];
+      const wanted = want ?? rangeMs({ preset: String(HISTORY_DAYS), from: "", to: "" }).start;
+      const extend = !reload && cur?.data && cur.since != null;
+      if (extend && cur.since! <= wanted) return;
+      if (!reload && cur?.error) return; // failed: wait for Refresh rather than retrying in a loop
+      const since = extend ? Math.min(wanted, cur.since! - HISTORY_STEP_MS) : Math.min(wanted, cur?.since ?? wanted);
+      historyBusy.current.add(target);
+      setHistory((m) => ({ ...m, [target]: { ...m[target], loading: true, error: undefined } }));
+      try {
+        const fresh = await fetchTrips(target, since, extend ? cur.since! - 1 : Date.now());
+        setHistory((m) => ({ ...m, [target]: { data: extend ? mergeTrips(m[target]?.data ?? [], fresh) : mergeTrips(fresh), since, loading: false } }));
+      } catch (e) {
+        setHistory((m) => ({ ...m, [target]: { ...m[target], loading: false, error: (e as Error).message } }));
+      } finally {
+        historyBusy.current.delete(target);
+      }
+    },
+    [vin, historyByVin],
+  );
   const loadUsage = useCallback(() => lazyLoad<DataUsage>(setUsage, vin, vinPath(vin, "/data-usage")), [lazyLoad, vin]);
   const loadNotices = useCallback(async () => {
     setNotices((n) => ({ ...n, loading: true, error: undefined }));
@@ -276,14 +326,15 @@ export function CarProvider(props: {
     }
   }, []);
 
-  const refreshing = statusLoading || !!tripsByVin[vin]?.loading || !!usageByVin[vin]?.loading || notices.loading;
+  const refreshing = statusLoading || !!tripsByVin[vin]?.loading || !!historyByVin[vin]?.loading || !!usageByVin[vin]?.loading || notices.loading;
   const refresh = useCallback(() => {
     loadStatus(vin);
     // Only reload what has already been opened.
     if (tripsByVin[vin]?.data) loadTrips();
+    if (historyByVin[vin]?.data || historyByVin[vin]?.error) loadHistory(undefined, true);
     if (usageByVin[vin]?.data !== undefined) loadUsage();
     if (notices.data) loadNotices();
-  }, [loadStatus, vin, tripsByVin, usageByVin, notices.data, loadTrips, loadUsage, loadNotices]);
+  }, [loadStatus, vin, tripsByVin, historyByVin, usageByVin, notices.data, loadTrips, loadHistory, loadUsage, loadNotices]);
 
   const supports = useCallback(
     (id: string) => props.commands.some((c) => c.id === id) && (!vehicle.commands || vehicle.commands.includes(id)),
@@ -483,6 +534,8 @@ export function CarProvider(props: {
       simulate,
       trips: tripsByVin[vin] ?? { loading: false, range: DEFAULT_TRIP_RANGE },
       loadTrips,
+      history: historyByVin[vin] ?? { loading: false },
+      loadHistory,
       notices,
       loadNotices,
       usage: usageByVin[vin] ?? { loading: false },
@@ -492,7 +545,7 @@ export function CarProvider(props: {
       signOut,
     }),
     [props.provider, props.accountLabel, props.commands, vehicles, vehicle, statusByVin, vin, statusLoading, statusError, pendingByVin,
-     refresh, refreshing, supports, needsPin, pin, rememberPin, setRememberPin, forgetPin, send, busy, cancelTimer, live, liveBlockedReason, startLive, stopLive, simulate, tripsByVin, loadTrips, notices, loadNotices, usageByVin,
+     refresh, refreshing, supports, needsPin, pin, rememberPin, setRememberPin, forgetPin, send, busy, cancelTimer, live, liveBlockedReason, startLive, stopLive, simulate, tripsByVin, loadTrips, historyByVin, loadHistory, notices, loadNotices, usageByVin,
      loadUsage, toasts, toast, signOut],
   );
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;

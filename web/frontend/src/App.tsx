@@ -34,7 +34,8 @@ const actionFromHash = () => /^#\/do\/([a-z_]+)$/.exec(location.hash)?.[1] ?? nu
 const inboxFromHash = () => location.hash === "#/inbox";
 
 const tabFromHash = (): Tab => {
-  const h = location.hash.replace(/^#\/?/, "") as Tab;
+  // "#/location/activity" is a page inside the Location tab.
+  const h = location.hash.replace(/^#\/?/, "").split("/")[0] as Tab;
   return TABS.some((t) => t.id === h) ? h : "overview";
 };
 

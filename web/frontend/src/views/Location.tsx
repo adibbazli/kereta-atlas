@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarRange, ExternalLink, Fuel, MapPin, Route } from "lucide-react";
+import { ArrowLeft, ExternalLink, Fuel, MapPin, Route } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { api, vinPath } from "../api";
@@ -7,6 +7,7 @@ import { MapView } from "../components/MapView";
 import { Card, Empty, Segmented, Spinner, Stat } from "../components/ui";
 import { ago, clock, dateTime, isoDate, n, rangeDays, shortDate } from "../format";
 import { FuelCost } from "../components/FuelCost";
+import { ActivityCard, TripAverage } from "../components/TripWeek";
 import { cachedSessions } from "../sessions";
 import { fuelBasis, tripFuel, type FuelBasis } from "../fuel";
 import type { Location as Loc, Trip, TripRange } from "../types";
@@ -39,44 +40,85 @@ const PRESETS: { value: TripRange["preset"]; label: string }[] = [
 ];
 const MAX_DAYS = 366;
 
+/** "#/location/activity" opens Trip activity, so the browser's Back button returns to the overview. */
+const ACTIVITY_HASH = "#/location/activity";
+const onActivity = () => location.hash === ACTIVITY_HASH;
+
 export function Location() {
-  const { status, vehicle, trips, loadTrips } = useCar();
-  const sessions = useMemo(() => (trips.data ? cachedSessions(vehicle.vin, trips.data) : []), [vehicle.vin, trips.data]);
+  const { status, trips, history } = useCar();
+  const [activity, setActivity] = useState(onActivity);
   const [trip, setTrip] = useState<Trip | null>(null);
   useEffect(() => {
-    if (!trips.data && !trips.loading && !trips.error) loadTrips();
-  }, [trips, loadTrips]);
+    const on = () => {
+      setActivity(onActivity());
+      setTrip(null);
+    };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  const open = (on: boolean) => {
+    location.hash = on ? ACTIVITY_HASH : "#/location";
+    window.scrollTo({ top: 0 });
+  };
   if (!status) return null;
-  const basis = fuelBasis(status?.status.avgFuelLPer100km, trips.data);
+  // Refuel trips are estimated from the car's average, else the measured average of the trips at hand.
+  const basis = fuelBasis(status.status.avgFuelLPer100km, trips.data ?? history.data);
   if (trip) return <TripDetail trip={trip} basis={basis} onBack={() => setTrip(null)} />;
-  const loc = status.location;
+  if (activity) return <Activity basis={basis} onBack={() => open(false)} onTrip={setTrip} />;
 
   return (
     <div className="stack">
-      <Card title={<><MapPin size={16} /> Parked at</>}>
-        {loc ? (
-          <div className="stack-sm">
-            <div className="coords">
-              {loc.latitude.toFixed(5)}, {loc.longitude.toFixed(5)}
-            </div>
-            <p className="muted small">Position from {ago(loc.updatedAt)} · {dateTime(loc.updatedAt)}</p>
-            <MapView points={[loc]} />
-            <div className="row">
-              <a className="btn" href={`https://www.google.com/maps/search/?api=1&query=${loc.latitude},${loc.longitude}`} target="_blank" rel="noopener noreferrer">
-                Google Maps <ExternalLink size={14} />
-              </a>
-              <a className="btn" href={`https://maps.apple.com/?ll=${loc.latitude},${loc.longitude}&q=Car`} target="_blank" rel="noopener noreferrer">
-                Apple Maps <ExternalLink size={14} />
-              </a>
-            </div>
-            <p className="muted small">The map loads tiles from OpenStreetMap, and the buttons share the car’s coordinates with that map service.</p>
+      <ParkedAt loc={status.location} />
+      <TripAverage onOpen={() => open(true)} />
+    </div>
+  );
+}
+
+function ParkedAt({ loc }: { loc: Loc | null }) {
+  return (
+    <Card title={<><MapPin size={16} /> Parked at</>}>
+      {loc ? (
+        <div className="stack-sm">
+          <div className="coords">
+            {loc.latitude.toFixed(5)}, {loc.longitude.toFixed(5)}
           </div>
-        ) : (
-          <Empty>No position fix from the car.</Empty>
-        )}
-      </Card>
+          <p className="muted small">Position from {ago(loc.updatedAt)} · {dateTime(loc.updatedAt)}</p>
+          <MapView points={[loc]} />
+          <div className="row">
+            <a className="btn" href={`https://www.google.com/maps/search/?api=1&query=${loc.latitude},${loc.longitude}`} target="_blank" rel="noopener noreferrer">
+              Google Maps <ExternalLink size={14} />
+            </a>
+            <a className="btn" href={`https://maps.apple.com/?ll=${loc.latitude},${loc.longitude}&q=Car`} target="_blank" rel="noopener noreferrer">
+              Apple Maps <ExternalLink size={14} />
+            </a>
+          </div>
+          <p className="muted small">The map loads tiles from OpenStreetMap, and the buttons share the car’s coordinates with that map service.</p>
+        </div>
+      ) : (
+        <Empty>No position fix from the car.</Empty>
+      )}
+    </Card>
+  );
+}
+
+/** Everything about trips: the weekly chart, then the date range and what it covers (fuel, BUDI95 cost, the trips). */
+function Activity({ basis, onBack, onTrip }: { basis: FuelBasis | null; onBack: () => void; onTrip: (t: Trip) => void }) {
+  const { vehicle, trips, loadTrips } = useCar();
+  const sessions = useMemo(() => (trips.data ? cachedSessions(vehicle.vin, trips.data) : []), [vehicle.vin, trips.data]);
+  useEffect(() => {
+    if (!trips.data && !trips.loading && !trips.error) loadTrips();
+  }, [trips, loadTrips]);
+
+  return (
+    <div className="stack">
+      <button className="link" onClick={onBack}>
+        <ArrowLeft size={16} /> Location
+      </button>
+      <h2 className="title">Trip activity</h2>
 
       <RangePicker range={trips.range} onChange={loadTrips} />
+
+      <ActivityCard range={trips.range} />
 
       {trips.data && <Summary trips={trips.data} basis={basis} />}
 
@@ -105,7 +147,7 @@ export function Location() {
                 <ul className="list">
                   {s.trips.map((t) => (
                     <li key={t.id}>
-                      <button className="list-row" onClick={() => setTrip(t)}>
+                      <button className="list-row" onClick={() => onTrip(t)}>
                         <span>{clock(t.startedAt)}</span>
                         <span className="muted">
                           {n(t.distanceKm, 1)} km · {n(t.durationMin)} min
@@ -152,7 +194,7 @@ function TripDetail({ trip, basis, onBack }: { trip: Trip; basis: FuelBasis | nu
   return (
     <div className="stack">
       <button className="link" onClick={onBack}>
-        <ArrowLeft size={16} /> Trips
+        <ArrowLeft size={16} /> Trip activity
       </button>
       <h2 className="title">{dateTime(trip.startedAt)}</h2>
       <div className="grid stats">
@@ -206,7 +248,7 @@ function RangePicker({ range, onChange }: { range: TripRange; onChange: (r: Trip
   const unchanged = range.preset === "custom" && draft.from === range.from && draft.to === range.to;
 
   return (
-    <Card title={<><CalendarRange size={16} /> Date range</>}>
+    <Card className="range-card">
       <div className="stack-sm">
         <Segmented
           ariaLabel="Date range"

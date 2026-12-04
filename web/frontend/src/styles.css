@@ -12,6 +12,7 @@
   --bad: #e5484d;
   --none: #b9bcc2;
   --fill: rgba(22, 23, 26, 0.09);
+  --series: #2f6fdc;
   --radius: 18px;
   --radius-sm: 12px;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.04);
@@ -34,6 +35,7 @@
     --bad: #ff6369;
     --none: #4a4e57;
     --fill: rgba(236, 236, 238, 0.1);
+    --series: #6a9cf2;
     --shadow: none;
     color-scheme: dark;
   }
@@ -390,3 +392,42 @@ input:focus { border-color: var(--text); }
 .cost-row .cost { text-align: right; font-weight: 650; align-items: flex-end; }
 .cost-row.total { font-weight: 650; border-top: 1px solid var(--line); }
 @media (max-width: 420px) { .cost-row { grid-template-columns: 1fr auto; } .cost-row > span:nth-child(2) { grid-row: 2; } }
+
+/* ---------- trip activity: weekly chart ---------- */
+.btn.wide { width: 100%; justify-content: center; }
+.figures { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.figure { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.figure-value { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+.figure.inline { display: grid; grid-template-columns: 1fr auto; align-items: end; column-gap: 12px; }
+.figure.inline > .muted { grid-column: 1 / -1; }
+.figure.inline .delta { justify-self: end; padding-bottom: 4px; text-align: right; }
+.range-card { padding: 12px; }
+.range-card .segmented { display: flex; }
+.range-card .segmented button { flex: 1; }
+.swipe:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; border-radius: 8px; }
+.delta { display: inline-flex; align-items: center; gap: 3px; font-size: 0.82rem; font-weight: 550; color: var(--text); }
+.delta.muted { color: var(--muted); font-weight: 400; }
+.day-readout { min-height: 1.4em; margin: -4px 0 0; }
+
+.week-chart { display: block; width: 100%; height: auto; overflow: visible; user-select: none; -webkit-user-select: none; }
+.week-chart text { font-size: 11px; fill: var(--muted); }
+.wc-grid { stroke: var(--line); stroke-width: 1; }
+.wc-base { stroke: var(--line); stroke-width: 1; }
+.wc-bar { fill: var(--series); }
+.wc-est { fill: color-mix(in srgb, var(--series) 40%, var(--surface)); }
+.wc-dim .wc-bar { opacity: 0.35; }
+.week-chart .wc-today { fill: var(--text); font-weight: 700; }
+.week-chart .wc-future { opacity: 0.5; }
+.wc-avg line { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.week-chart .wc-avg text { fill: var(--text); font-weight: 600; }
+.wc-hit { fill: transparent; cursor: pointer; }
+
+.week-title { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.swipe { overflow: hidden; touch-action: pan-y; cursor: grab; }
+.swipe-pane { display: flex; flex-direction: column; gap: 12px; transition: transform 0.2s ease; }
+.swipe-pane.dragging { transition: none; }
+.swipe-pane.slide-older { animation: slide-in-left 0.22s ease; }
+.swipe-pane.slide-newer { animation: slide-in-right 0.22s ease; }
+@keyframes slide-in-left { from { transform: translateX(-24%); opacity: 0; } }
+@keyframes slide-in-right { from { transform: translateX(24%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .swipe-pane.slide-older, .swipe-pane.slide-newer { animation: none; } }

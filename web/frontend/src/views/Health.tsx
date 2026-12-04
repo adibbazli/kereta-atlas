@@ -1,11 +1,20 @@
-import { BatteryMedium, ChevronDown, Fuel, Gauge, Info, Signal, Wrench } from "lucide-react";
-import { useEffect } from "react";
+import { Banknote, BatteryMedium, ChevronDown, Droplet, Fuel, Gauge, Info, Signal, Wrench } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+
+import { tripsCost } from "../activity";
+import { useHistory } from "../components/TripWeek";
+import { loadPrices, rm, tripFuel } from "../fuel";
+import type { FuelPrices } from "../types";
 
 import { useCar } from "../car";
 import { CarTopView } from "../components/CarTopView";
 import { Bar, Card, Dot, Spinner, Stat } from "../components/ui";
 import { batteryLevel, bytes, fuelLevel, fuelPercent, label, n, percentLevel, serviceLevel, THRESHOLDS, type Level } from "../format";
 import type { Position } from "../types";
+
+/** The monthly estimate scales this many days of driving to a 30-day month. */
+const SAMPLE_DAYS = 90;
+const MONTH_DAYS = 30;
 
 const POSITIONS: Position[] = ["frontLeft", "frontRight", "rearLeft", "rearRight"];
 
@@ -79,6 +88,8 @@ export function Health() {
             <p className="muted small">Not available</p>
           )}
         </Card>
+
+        <MonthlyFuel />
       </div>
 
       <Card title="Tyres">
@@ -159,5 +170,81 @@ export function Health() {
         </ul>
       </div>
     </div>
+  );
+}
+
+/**
+ * Monthly fuel use and BUDI95 cost, estimated from the last 90 days of trips (the shared trip history) scaled to
+ * 30 days. Refuel trips count at their estimate; trips without a usable reading aren't counted, which lowers it.
+ */
+function MonthlyFuel() {
+  const { history, basis } = useHistory();
+  const [prices, setPrices] = useState<FuelPrices>();
+  const [priceError, setPriceError] = useState<string>();
+  useEffect(() => {
+    loadPrices().then(setPrices, (e) => setPriceError((e as Error).message));
+  }, []);
+  const m = useMemo(() => {
+    if (!history.data) return null;
+    // History starts at least 90 days back, and further after swiping through older weeks; only the last 90 days count.
+    const cutoff = Date.now() - SAMPLE_DAYS * 86_400_000;
+    const trips = history.data.filter((t) => t.startedAt >= cutoff);
+    let litres = 0, km = 0, estimated = 0, unmeasured = 0;
+    for (const t of trips) {
+      km += t.distanceKm ?? 0;
+      const f = tripFuel(t, basis);
+      if (!f) unmeasured++;
+      else {
+        litres += f.litres;
+        if (f.estimated) estimated++;
+      }
+    }
+    const scale = MONTH_DAYS / SAMPLE_DAYS;
+    const cost = prices ? tripsCost(trips, basis, prices.weeks) : null;
+    return { trips: trips.length, litres: litres * scale, km: km * scale, estimated, unmeasured, cost: cost && { ...cost, cost: cost.cost * scale, ron95: cost.ron95 * scale } };
+  }, [history.data, basis, prices]);
+
+  const loading = <Spinner />;
+  const approx = m?.estimated ? "≈ " : "";
+  const basisNote = m && `From ${m.trips} ${m.trips === 1 ? "trip" : "trips"} in the last ${SAMPLE_DAYS} days`;
+
+  return (
+    <>
+      <Card title={<><Droplet size={16} /> Fuel per month</>}>
+        {history.error ? (
+          <p className="muted small">{history.error}</p>
+        ) : !m ? (
+          loading
+        ) : (
+          <>
+            <div className="big-row">
+              <span className="big">{approx}{n(m.litres, 1)} L</span>
+            </div>
+            <p className="muted small">
+              ≈ {n(m.km)} km a month · {basisNote}, scaled to {MONTH_DAYS} days
+              {m.unmeasured > 0 && ` · ${m.unmeasured} without a usable fuel reading aren’t counted`}
+            </p>
+          </>
+        )}
+      </Card>
+
+      <Card title={<><Banknote size={16} /> BUDI95 cost per month</>}>
+        {history.error || priceError ? (
+          <p className="muted small">{history.error ?? priceError}</p>
+        ) : !m?.cost ? (
+          loading
+        ) : (
+          <>
+            <div className="big-row">
+              <span className="big">{approx}{rm(m.cost.cost)}</span>
+            </div>
+            <p className="muted small">
+              {m.cost.ron95 > m.cost.cost + 0.005 && <>{rm(m.cost.ron95)} at the unsubsidised RON95 price · </>}
+              Each trip’s litres × that week’s pump price, {MONTH_DAYS}-day average of the last {SAMPLE_DAYS} days. The monthly BUDI95 quota isn’t applied.
+            </p>
+          </>
+        )}
+      </Card>
+    </>
   );
 }

@@ -1,20 +1,14 @@
 import { Banknote } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import { api } from "../api";
 import { isoDate, n } from "../format";
-import { monthlyCost, priceOn, type FuelBasis, type MonthCost } from "../fuel";
+import { loadPrices, monthlyCost, priceOn, rm, type FuelBasis, type MonthCost } from "../fuel";
 import type { FuelPrices, Trip, TripRange } from "../types";
 import { Card, Spinner } from "./ui";
 
 /** Months covered for fewer days than this aren't projected: a weekend's driving says little about a month. */
 const MIN_DAYS_TO_PROJECT = 7;
 
-// The price list changes weekly; one fetch per page load is plenty.
-let cached: Promise<FuelPrices> | null = null;
-const loadPrices = () => (cached ??= api<FuelPrices>("/api/fuel-prices").catch((e) => ((cached = null), Promise.reject(e))));
-
-const rm = (v: number) => `RM ${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const monthName = (ym: string) => {
   const [y, m] = ym.split("-").map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
