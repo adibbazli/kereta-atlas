@@ -179,17 +179,19 @@ class DemoClient:
         return sorted(out, key=lambda t: t["startedAt"], reverse=True)
 
     def trip_track(self, vin: str, start: int, end: int) -> List[Dict[str, float]]:
-        # A gently curved line from the trip's start to its end.
+        # Gently curved lines from the trip's start to its end, through its waypoint if it has one.
+        def leg(a, b):
+            (a_lat, a_lng), (b_lat, b_lng) = a, b
+            pts = []
+            for i in range(41):
+                f = i / 40
+                bend = 0.08 * f * (1 - f)
+                pts.append({"latitude": a_lat + (b_lat - a_lat) * f + (b_lng - a_lng) * bend,
+                            "longitude": a_lng + (b_lng - a_lng) * f - (b_lat - a_lat) * bend})
+            return pts
         for t in _demo_drives(start - 60_000, end):
             if abs(t["start"] - start) < 60_000:
-                (a_lat, a_lng), (b_lat, b_lng) = t["from"], t["to"]
-                pts = []
-                for i in range(41):
-                    f = i / 40
-                    bend = 0.08 * f * (1 - f)
-                    pts.append({"latitude": a_lat + (b_lat - a_lat) * f + (b_lng - a_lng) * bend,
-                                "longitude": a_lng + (b_lng - a_lng) * f - (b_lat - a_lat) * bend})
-                return pts
+                return leg(t["from"], t["via"]) + leg(t["via"], t["to"])[1:] if t["via"] else leg(t["from"], t["to"])
         return []
 
     def notices(self) -> List[Dict[str, Any]]:
@@ -221,9 +223,12 @@ _DAY = 86_400_000
 
 
 def _day_plan(day: int, weekday: int):
-    """(hour, minute, from, to, km, minutes) for one day. `day` counts days since the epoch, for variety."""
+    """(hour, minute, from, to, km, minutes[, via]) for one day. `day` counts days since the epoch, for variety."""
     if weekday < 5:
-        plan = [(7, 10, _HOME, _SCHOOL, 4.2, 12), (7, 30, _SCHOOL, _OFFICE, 31.5, 46), (18, 15, _OFFICE, _HOME, 33.0, 58)]
+        if day % 2:  # the school run with the engine running: one drive, home to home, then the commute
+            plan = [(7, 10, _HOME, _HOME, 8.6, 24, _SCHOOL), (8, 15, _HOME, _OFFICE, 34.0, 52), (18, 15, _OFFICE, _HOME, 33.0, 58)]
+        else:
+            plan = [(7, 10, _HOME, _SCHOOL, 4.2, 12), (7, 30, _SCHOOL, _OFFICE, 31.5, 46), (18, 15, _OFFICE, _HOME, 33.0, 58)]
         if day % 3 == 0:
             plan += [(20, 40, _HOME, _SUBANG, 11.8, 21), (22, 50, _SUBANG, _HOME, 12.1, 19)]
         return plan
@@ -243,7 +248,7 @@ def _demo_drives(range_start: float, range_end: float):
     last = int((range_end + _MYT) // _DAY)
     for day in range(max(first, last - 400), last + 1):
         weekday = (day + 3) % 7  # 1 Jan 1970 was a Thursday
-        for h, m, a, b, km, mins in _day_plan(day, weekday):
+        for h, m, a, b, km, mins, *via in _day_plan(day, weekday):
             start = day * _DAY - _MYT + (h * 60 + m) * 60_000
             if range_start <= start <= range_end:
-                yield {"start": start, "from": a, "to": b, "km": km, "mins": mins}
+                yield {"start": start, "from": a, "to": b, "km": km, "mins": mins, "via": via[0] if via else None}

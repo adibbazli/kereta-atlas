@@ -44,7 +44,10 @@ export type Journey = {
   stops: Stop[];
   /** Ended where it began. */
   round: boolean;
-  /** Index in `stops` of the place the journey was for (longest stay, else where it ended); -1 for a drive around. */
+  /**
+   * Index in `stops` of the place the journey was for: the furthest stop of a round trip, else the longest stay
+   * (where it ended, usually). -1 when it never stopped away from where it began: see `needsRoute`.
+   */
   main: number;
 };
 
@@ -139,16 +142,23 @@ function build(trips: Trip[], home: Location | null): Journey {
   const first = j.stops[0], final = j.stops[j.stops.length - 1];
   j.round = j.stops.length > 1 && (near(first.loc, final.loc) || (first.isHome && final.isHome));
   if (j.stops.length === 1) j.round = true;
-  // What the journey was for: the longest stay that isn't home or back where it started.
-  let best = -1, bestStay = -1;
+  // What the journey was for. A round trip: the stop furthest from where it began. Otherwise the longest
+  // stay (where it ended counts as the longest). Never home, never back where it started.
+  const furthest = j.round && first.loc;
+  let best = -1, bestScore = -1;
   j.stops.forEach((s, i) => {
     if (i === 0 || s.isHome || near(s.loc, first.loc)) return;
-    const stay = s.leftAt != null && s.arrivedAt != null ? s.leftAt - s.arrivedAt : i === j.stops.length - 1 ? Infinity : 0;
-    if (stay > bestStay) (best = i), (bestStay = stay);
+    const score = furthest
+      ? (s.loc ? metres(first.loc!, s.loc) : 0)
+      : s.leftAt != null && s.arrivedAt != null ? s.leftAt - s.arrivedAt : i === j.stops.length - 1 ? Infinity : 0;
+    if (score > bestScore) (best = i), (bestScore = score);
   });
   j.main = best >= 0 ? best : j.round ? -1 : j.stops.length - 1;
   return j;
 }
+
+/** A round trip with no stop away from where it began (a school drop-off with the engine running): only its route says where it went. */
+export const needsRoute = (j: Journey) => j.main < 0 && j.trips.length > 0;
 
 /** How long the car stayed at a stop, or null at either end of the journey. */
 export const stay = (s: Stop) => (s.arrivedAt != null && s.leftAt != null ? s.leftAt - s.arrivedAt : null);

@@ -5,6 +5,8 @@ import { addDays, duration, tripsCost } from "../activity";
 import { clock, n } from "../format";
 import { loadPrices, rm, tripFuel, type FuelBasis } from "../fuel";
 import { findHome, groupJourneys, journeyPoints, stay, viaStops, type Journey, type Stop } from "../journeys";
+import { useCar } from "../car";
+import { useFar, type Far, type FarOf } from "../far";
 import { usePlaces, type Places } from "../places";
 import type { FuelPrices, Location, Trip } from "../types";
 import { useHistory } from "./TripWeek";
@@ -45,20 +47,35 @@ export function TripFuelText({ trip, basis }: { trip: Trip; basis: FuelBasis | n
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 
+/** Place names, plus the furthest point of round trips that never stopped (read from their route). */
+type Names = Places & { far: FarOf };
+
+function useNames(journeys: Journey[]): Names {
+  const { vehicle } = useCar();
+  const far = useFar(vehicle.vin, journeys);
+  const places = usePlaces([...journeyPoints(journeys), ...journeys.map((j) => far(j)?.loc)]);
+  return { ...places, far };
+}
+
+/** The name of a point, or what we know so far. */
+function pointName(l: Location | null | undefined, places: Places) {
+  const p = places.get(l);
+  return p ? p.name : p === undefined ? "Finding place…" : "Unknown place";
+}
+
 /** "Home", a place name, or what we know so far. */
 function stopName(s: Stop | undefined, places: Places) {
   if (!s) return "Unknown place";
   if (s.isHome) return "Home";
-  const p = places.get(s.loc);
-  return p ? p.name : p === undefined ? "Finding place…" : "Unknown place";
+  return pointName(s.loc, places);
 }
 /** Lower-case "home" mid-sentence. */
 const inline = (name: string) => (name === "Home" ? "home" : name);
 
 /** "Round trip from home · via Ipoh · 2 days" */
-function journeySub(j: Journey, places: Places) {
+function journeySub(j: Journey, places: Names) {
   const from = inline(stopName(j.stops[0], places));
-  const parts = [j.main < 0 ? `Drive around ${from}` : j.round ? `Round trip from ${from}` : `From ${from}`];
+  const parts = [j.main < 0 && places.far(j) === null ? `Drive around ${from}` : j.round ? `Round trip from ${from}` : `From ${from}`];
   // A town name says nothing when it's the town you started from: name the area instead ("via Seksyen 7").
   const fromTown = places.get(j.stops[0].loc)?.town;
   const via = [...new Set(viaStops(j).map((s) => {
@@ -70,7 +87,17 @@ function journeySub(j: Journey, places: Places) {
   if (days > 1) parts.push(`${days} days`);
   return parts.join(" · ");
 }
-const journeyTitle = (j: Journey, places: Places) => (j.main < 0 ? stopName(j.stops[0], places) : stopName(j.stops[j.main], places));
+/**
+ * Where the journey went: its main stop (for a round trip, the furthest one). A round trip that never stopped
+ * away from where it began is named after the furthest point on its route.
+ */
+function journeyTitle(j: Journey, places: Names) {
+  if (j.main >= 0) return stopName(j.stops[j.main], places);
+  const f = places.far(j);
+  return f ? pointName(f.loc, places) : f === undefined ? "Finding place…" : stopName(j.stops[0], places);
+}
+/** The places a journey went to, after where it began: its stops, or its furthest point. */
+const awayPoints = (j: Journey, places: Names) => [...j.stops.slice(1).filter((s) => !s.isHome).map((s) => s.loc), places.far(j)?.loc];
 
 const midnight = (ms: number) => addDays(ms, 0);
 const daysSpanned = (a: number, b: number) => Math.round((midnight(b) - midnight(a)) / 86_400_000) + 1;
@@ -136,17 +163,18 @@ export function useJourneys(trips: Trip[] | undefined, historyTrips: Trip[] | un
 }
 
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-function matches(j: Journey, places: Places, q: string) {
-  return j.stops.some((s) => {
-    const p = places.get(s.loc);
-    const text = [s.isHome ? "home" : "", p?.name, p?.town, p?.area, p?.district, p?.state].filter(Boolean).join(" | ");
-    return fold(text).includes(q);
+function matches(j: Journey, places: Names, q: string) {
+  if (q === "home" && j.stops.some((s) => s.isHome)) return true;
+  return [...j.stops.map((s) => s.loc), places.far(j)?.loc].some((l) => {
+    const p = places.get(l);
+    const text = [p?.name, p?.town, p?.area, p?.district, p?.state].filter(Boolean).join(" | ");
+    return !!text && fold(text).includes(q);
   });
 }
 
 // ---------- the list ----------
 
-function JourneyRow({ j, places, basis, prices, onOpen }: { j: Journey; places: Places; basis: FuelBasis | null; prices?: FuelPrices; onOpen: (j: Journey) => void }) {
+function JourneyRow({ j, places, basis, prices, onOpen }: { j: Journey; places: Names; basis: FuelBasis | null; prices?: FuelPrices; onOpen: (j: Journey) => void }) {
   const f = journeyFuel(j, basis, prices);
   const icon = j.main >= 0 && j.stops[j.main].isHome ? <House size={16} /> : j.round ? <Repeat size={16} /> : <ArrowRight size={16} />;
   const title = journeyTitle(j, places);
@@ -169,7 +197,7 @@ function JourneyRow({ j, places, basis, prices, onOpen }: { j: Journey; places: 
 }
 
 /** Journeys under day headings ("Today", "Yesterday", …). */
-function JourneyList({ journeys, places, basis, onOpen }: { journeys: Journey[]; places: Places; basis: FuelBasis | null; onOpen: (j: Journey) => void }) {
+function JourneyList({ journeys, places, basis, onOpen }: { journeys: Journey[]; places: Names; basis: FuelBasis | null; onOpen: (j: Journey) => void }) {
   const prices = usePrices();
   const now = Date.now();
   const days: { label: string; items: Journey[] }[] = [];
@@ -197,18 +225,18 @@ function JourneyList({ journeys, places, basis, onOpen }: { journeys: Journey[];
 }
 
 /** Towns the journeys went to (not home), most visited first. */
-function townsOf(journeys: Journey[], places: Places) {
+function townsOf(journeys: Journey[], places: Names) {
   const count = new Map<string, number>();
   for (const j of journeys) {
     const towns = new Set<string>();
-    for (const [i, s] of j.stops.entries()) {
-      if (i === 0 || s.isHome) continue;
-      const t = places.get(s.loc)?.town;
+    for (const l of awayPoints(j, places)) {
+      const t = places.get(l)?.town;
       if (t) towns.add(t);
     }
     // Back where it started isn't somewhere you went, unless it was the whole point.
     const origin = places.get(j.stops[0].loc)?.town;
-    if (origin && j.stops.length > 1 && j.main >= 0 && places.get(j.stops[j.main].loc)?.town !== origin) towns.delete(origin);
+    const main = j.main >= 0 ? j.stops[j.main].loc : places.far(j)?.loc;
+    if (origin && main && places.get(main)?.town !== origin) towns.delete(origin);
     towns.forEach((t) => count.set(t, (count.get(t) ?? 0) + 1));
   }
   return [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -228,14 +256,14 @@ export function TripsCard({ title, trips, loading, error, basis, onOpen }: {
   const { history, covered } = useHistory(searching ? yearAgo : undefined);
   const { journeys, home } = useJourneys(trips, history.data);
   const pastJourneys = useMemo(() => (searching && history.data ? groupJourneys(history.data, home) : []), [searching, history.data, home]);
-  const places = usePlaces(searching ? journeyPoints(pastJourneys) : journeyPoints(journeys));
+  const places = useNames(searching ? pastJourneys : journeys);
   useEffect(() => setTown(null), [trips]);
 
   const towns = useMemo(() => townsOf(journeys, places), [journeys, places]);
   const shown = searching
     ? pastJourneys.filter((j) => matches(j, places, q))
     : town
-      ? journeys.filter((j) => j.stops.some((s, i) => i > 0 && !s.isHome && places.get(s.loc)?.town === town))
+      ? journeys.filter((j) => awayPoints(j, places).some((l) => places.get(l)?.town === town))
       : journeys;
 
   return (
@@ -310,7 +338,7 @@ export function RecentTrips({ basis, onOpen, onAll }: { basis: FuelBasis | null;
   const { history } = useHistory();
   const { journeys } = useJourneys(history.data, history.data);
   const recent = journeys.slice(0, 3);
-  const places = usePlaces(journeyPoints(recent));
+  const places = useNames(recent);
   return (
     <Card title={<><Route size={16} /> Recent trips</>}>
       {!history.data ? (
@@ -335,7 +363,8 @@ export function RecentTrips({ basis, onOpen, onAll }: { basis: FuelBasis | null;
 export function JourneyDetail({ journey: j, basis, backLabel, onBack, onTrip }: {
   journey: Journey; basis: FuelBasis | null; backLabel: string; onBack: () => void; onTrip: (t: Trip) => void;
 }) {
-  const places = usePlaces(journeyPoints([j]));
+  const places = useNames([j]);
+  const far = places.far(j);
   const prices = usePrices();
   const f = journeyFuel(j, basis, prices);
   const date = new Date(j.startedAt).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -378,7 +407,8 @@ export function JourneyDetail({ journey: j, basis, backLabel, onBack, onTrip }: 
                   </div>
                 </li>
                 {s.drives.map((t) => (
-                  <li key={t.id} className="tl-drive">
+                  <Fragment key={t.id}>
+                  <li className="tl-drive">
                     <button className="list-row" onClick={() => onTrip(t)}>
                       <span>{clock(t.startedAt)}</span>
                       <span className="muted">
@@ -388,6 +418,8 @@ export function JourneyDetail({ journey: j, basis, backLabel, onBack, onTrip }: 
                       </span>
                     </button>
                   </li>
+                  {far && i === 0 && t === s.drives[0] && <FurthestPoint far={far} places={places} from={inline(stopName(s, places))} />}
+                  </Fragment>
                 ))}
               </Fragment>
             );
@@ -396,6 +428,19 @@ export function JourneyDetail({ journey: j, basis, backLabel, onBack, onTrip }: 
         <p className="muted small tl-note">Tap a drive for its route on the map.</p>
       </Card>
     </div>
+  );
+}
+
+/** A round trip that never stopped: where it turned back, as a point on the line (not a stop). */
+function FurthestPoint({ far, places, from }: { far: Far; places: Places; from: string }) {
+  return (
+    <li className="tl-stop far main">
+      <span className="tl-dot" aria-hidden />
+      <div className="tl-body">
+        <strong>{pointName(far.loc, places)}</strong>
+        <span className="muted small">Furthest point, {n(far.metres / 1000, far.metres < 10_000 ? 1 : 0)} km from {from} · didn’t stop</span>
+      </div>
+    </li>
   );
 }
 

@@ -149,6 +149,7 @@ New inbox messages can be pushed to the installed app or a desktop browser, even
 - **Trips** (Location tab):
   - **What a trip is:** one outing, from leaving home until you're back. A school run, the commute and a weekend away are one row each, however many times the engine went off on the way. The car's own trips (one per engine on/off cycle) are the drives inside it.
   - **Home** is where the car most often spends the night: parked through 3 am, for 4 hours or more. Long days parked at work don't count. It needs at least 3 nights there and a quarter of all nights, so a few hotel nights don't win. Until then, a 6-hour park ends a trip instead.
+  - **Where you went:** for a round trip, the stop furthest from where it began. When it never stopped away (a drop-off with the engine running), the furthest point of its route instead, read from the car's track once and kept in the browser. Otherwise the place you stayed longest, usually where it ended.
   - **Each row** shows where you went ("Bukit Chandan, Kuala Kangsar"), how ("Round trip from home · via Ipoh · 2 days"), the time of day, km, litres and RM. Rows sit under day headings: Today, Yesterday, then the date.
   - **Recent trips** on the Location tab shows the last three. **Trip activity** shows every trip in the range, with chips for the towns you went to (tap one to filter), and a search that looks through the last 12 months.
   - **Tapping a trip** opens its stops and drives: how long the car stayed at each stop, and each drive between them. Tap a drive for its route on the map.
