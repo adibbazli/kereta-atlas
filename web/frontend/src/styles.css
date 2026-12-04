@@ -405,6 +405,11 @@ input:focus { border-color: var(--text); }
 @media (max-width: 760px) {
   .topbar { padding-top: max(10px, env(safe-area-inset-top)); padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
 }
+/* Home-screen app: the bar runs under the status bar / Dynamic Island, where iOS renders the
+   translucent blur unevenly (the top half smears over scrolled content). Use a solid bar there. */
+@media (display-mode: standalone) {
+  .topbar { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
 
 /* ---------- trip date range ---------- */
 .range-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
