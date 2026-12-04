@@ -134,18 +134,15 @@ function TripDetail({ trip, basis, backLabel, onBack }: { trip: Trip; basis: Fue
   const { vehicle, history, trips } = useCar();
   const { home } = useJourneys(undefined, history.data ?? trips.data);
   const title = useTripTitle(trip, home);
-  const [path, setPath] = useState<{ points: Loc[]; source: "matched" | "routed" | "gps" } | null>(null);
+  const [points, setPoints] = useState<Loc[] | null>(null);
   const [error, setError] = useState<string>();
   useEffect(() => {
     const end = trip.endedAt ?? (trip.durationMin != null ? trip.startedAt + trip.durationMin * 60_000 : null);
-    if (!end) return setPath({ points: [], source: "gps" });
-    const km = trip.distanceKm ? `&km=${trip.distanceKm}` : "";
-    // The car's track snapped to roads by the server (web/roads.py), or its own points when that fails.
-    api<{ points: Loc[]; source: "matched" | "routed" | "gps" }>(vinPath(vehicle.vin, `/route?start=${Math.round(trip.startedAt)}&end=${Math.round(end)}${km}`))
-      .then(setPath)
+    if (!end) return setPoints([]);
+    api<Loc[]>(vinPath(vehicle.vin, `/track?start=${Math.round(trip.startedAt)}&end=${Math.round(end)}`))
+      .then(setPoints)
       .catch((e) => setError((e as Error).message));
   }, [trip, vehicle.vin]);
-  const points = path?.points;
   const fuel = tripFuel(trip, basis);
   const flag = fuelFlag(trip);
 
@@ -179,18 +176,7 @@ function TripDetail({ trip, basis, backLabel, onBack }: { trip: Trip; basis: Fue
               : "There’s no average consumption to estimate from yet, so it’s left out of the range totals."}
         </p>
       )}
-      <Card>{error ? <p className="error">{error}</p> : !points ? <Spinner /> : points.length > 1 ? (
-          <div className="stack-sm">
-            <MapView points={points} route snapped={path!.source !== "gps"} />
-            <p className="muted small">
-              {path!.source === "matched"
-                ? "The car’s GPS points, matched to the roads it drove."
-                : path!.source === "routed"
-                  ? "A road route through the car’s GPS points (they couldn’t be matched road by road)."
-                  : "The car’s GPS points joined up, with the corners rounded. Roads couldn’t be matched just now."}
-            </p>
-          </div>
-        ) : <Empty>No route for this trip.</Empty>}</Card>
+      <Card>{error ? <p className="error">{error}</p> : !points ? <Spinner /> : points.length > 1 ? <MapView points={points} route /> : <Empty>No route for this trip.</Empty>}</Card>
     </div>
   );
 }

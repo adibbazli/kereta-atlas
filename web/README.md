@@ -168,14 +168,6 @@ New inbox messages can be pushed to the installed app or a desktop browser, even
   | `MOTTOKAR_GEOCODER_URL` | Nominatim's public server | Your own Nominatim's `/reverse` URL, or `off` to send nothing (trips then show without place names) |
   | `MOTTOKAR_GEOCODER_UA` | `Mottokar/1.0 (self-hosted car companion app)` | User-Agent sent to the geocoder |
 
-## Trip routes
-
-- **Why:** the car reports its position only now and then, so joining its points with straight lines cuts across corners and buildings.
-- **What happens:** the server sends a trip's GPS points (at most 100, at least 25 m apart) to OSRM at `router.project-osrm.org`, which matches them to the roads driven (`/match`). If that fails, it asks for a road route through up to 25 of the points (`/route`). If the road path is under 0.6× or over 1.5× the distance the car reported, it's thrown away as a wrong turn.
-- **Fallback:** when neither works, the map shows the car's own points joined up with the corners rounded, and says so under the map.
-- **Rate and cache:** at most 1 request per second, as the public server asks. Results are kept in server memory (300 trips), not on disk.
-- **Settings:** `MOTTOKAR_ROUTER_URL` points to your own OSRM, or `off` sends nothing.
-
 ## What it keeps, and where
 
 | Data | Where | Notes |
@@ -197,7 +189,7 @@ Sign out deletes the server-side session.
 - All server text is rendered with `textContent`.
 - Proton HTTPS calls keep certificate verification on.
 - The MQTT broker's certificate is pinned byte for byte, and checked before any byte is sent.
-- There are no CDNs or analytics. Maps load Esri World Street Map tiles in the browser (full colour in both themes). Place names and road routes are looked up by the server from OpenStreetMap services (see "Place names" and "Trip routes"). Map buttons open Google or Apple Maps only when clicked.
+- There are no CDNs or analytics. Maps load Esri World Street Map tiles in the browser (full colour in both themes). Place names are looked up by the server from OpenStreetMap's Nominatim (see "Place names"). Map buttons open Google or Apple Maps only when clicked.
 
 ## Endpoints this server calls (Proton prod)
 
@@ -222,7 +214,6 @@ Sign out deletes the server-side session.
   - `information/mobileSync/generateDeviceId`
   - `information/mobileSync/integrated/replenish`
 - `nominatim.openstreetmap.org/reverse`: trip place names (not a Proton endpoint; see "Place names").
-- `router.project-osrm.org` `/match` and `/route`: trip routes on roads (see "Trip routes").
 - `prodinfomq-atlas.acotech.my:55883` (MQTT over TLS): subscribes to `mobile/<deviceId>/message` and `mobile/<deviceId>/notify` to read command results.
 
 ## Not ported from the mobile app
