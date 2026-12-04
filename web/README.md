@@ -146,6 +146,26 @@ New inbox messages can be pushed to the installed app or a desktop browser, even
   - Service km, 12 V battery voltage, tyres, data plan, and doors and windows each show a colour cue.
   - "All data from the car" lists every raw field the car sends.
   - A legend lists the colour thresholds.
+- **Trips** (Location tab):
+  - **What a trip is:** one outing, from leaving home until you're back. A school run, the commute and a weekend away are one row each, however many times the engine went off on the way. The car's own trips (one per engine on/off cycle) are the drives inside it.
+  - **Home** is where the car most often spends the night: parked through 3 am, for 4 hours or more. Long days parked at work don't count. It needs at least 3 nights there and a quarter of all nights, so a few hotel nights don't win. Until then, a 6-hour park ends a trip instead.
+  - **Each row** shows where you went ("Bukit Chandan, Kuala Kangsar"), how ("Round trip from home · via Ipoh · 2 days"), the time of day, km, litres and RM. Rows sit under day headings: Today, Yesterday, then the date.
+  - **Recent trips** on the Location tab shows the last three. **Trip activity** shows every trip in the range, with chips for the towns you went to (tap one to filter), and a search that looks through the last 12 months.
+  - **Tapping a trip** opens its stops and drives: how long the car stayed at each stop, and each drive between them. Tap a drive for its route on the map.
+  - **Place names** come from OpenStreetMap's Nominatim, looked up by the server (see "Place names" below).
+
+## Place names
+
+- **What is sent:** each trip's start and end point, rounded to 3 decimals (about 110 m), to `nominatim.openstreetmap.org/reverse`, from the server, with the User-Agent `Mottokar/1.0`. Nothing else about you or the car is sent.
+- **Rate:** at most 1 lookup per second, as Nominatim's policy asks. Each spot is looked up once. Answers are cached in `instance/places.json` on the server and in the browser's localStorage, so the first look at a long range fills in over a minute or two, and after that it's instant.
+- **Names:** `Seksyen 7, Shah Alam` is the local area (suburb, neighbourhood, quarter, village), then the city or town, else the district. Council titles like "Majlis Bandaraya" are dropped, and so are the state and country.
+- **Settings:**
+
+  | Variable | Default | What it does |
+  |---|---|---|
+  | `MOTTOKAR_PLACE_LANG` | `ms,en` | Name language. Malay first gives "Seksyen 7" but also "Tanah Tinggi Genting". Use `en` for "Section 7" and "Genting Highlands" |
+  | `MOTTOKAR_GEOCODER_URL` | Nominatim's public server | Your own Nominatim's `/reverse` URL, or `off` to send nothing (trips then show without place names) |
+  | `MOTTOKAR_GEOCODER_UA` | `Mottokar/1.0 (self-hosted car companion app)` | User-Agent sent to the geocoder |
 
 ## What it keeps, and where
 
@@ -155,6 +175,8 @@ New inbox messages can be pushed to the installed app or a desktop browser, even
 | Access/refresh tokens, device ids | `web/instance/sessions.json` (mode 0600), or the encrypted session cookie when `MOTTOKAR_SECRET_KEY` is set | File entries are keyed by SHA-256 of the session cookie |
 | Session cookie | Browser | Random, HttpOnly, SameSite=Strict, 90 days |
 | Vehicle PIN | Tab memory by default; browser localStorage (per car) if you tick "Remember on this device"; server memory only while a climate auto-off is pending | Never sent to the server's disk. A saved PIN is removed by "Forget saved PIN" in the account menu, or automatically when the car rejects it. Anyone who can open the app in that browser can send PIN commands |
+
+| Place names for trip end points | `web/instance/places.json` and browser localStorage | Rounded coordinates and their names, shared by everyone using this server. Delete the file to clear it |
 
 Sign out deletes the server-side session.
 
@@ -166,7 +188,7 @@ Sign out deletes the server-side session.
 - All server text is rendered with `textContent`.
 - Proton HTTPS calls keep certificate verification on.
 - The MQTT broker's certificate is pinned byte for byte, and checked before any byte is sent.
-- There are no CDNs, analytics or map tiles. Trip routes are drawn locally as SVG. Map buttons open Google or Apple Maps only when clicked.
+- There are no CDNs or analytics. Maps load OpenStreetMap tiles in the browser. Place names are looked up by the server from OpenStreetMap's Nominatim (see "Place names"). Map buttons open Google or Apple Maps only when clicked.
 
 ## Endpoints this server calls (Proton prod)
 
@@ -190,6 +212,7 @@ Sign out deletes the server-side session.
   - `information/mobileLog/markReadByLogId`
   - `information/mobileSync/generateDeviceId`
   - `information/mobileSync/integrated/replenish`
+- `nominatim.openstreetmap.org/reverse`: trip place names (not a Proton endpoint; see "Place names").
 - `prodinfomq-atlas.acotech.my:55883` (MQTT over TLS): subscribes to `mobile/<deviceId>/message` and `mobile/<deviceId>/notify` to read command results.
 
 ## Not ported from the mobile app

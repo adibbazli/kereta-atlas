@@ -29,6 +29,7 @@ import push
 import sealed
 from fuelprice import FuelPriceError, FuelPrices
 from gate import Gate, RateLimiter
+from places import Places
 from live import LiveManager
 from timers import Timers
 from proton import client as proton
@@ -84,6 +85,7 @@ _clients: Dict[str, Any] = {}
 timers = Timers()
 live = LiveManager(INSTANCE / "live.json")
 fuel_prices = FuelPrices(INSTANCE / "fuelprice.json")
+places = Places(INSTANCE / "places.json")
 
 
 def _load() -> Dict[str, Any]:
@@ -585,6 +587,17 @@ def track(vin):
     if not start or not end or end <= start:
         abort(400)
     return jsonify(g.client.trip_track(vin, start, end))
+
+
+@app.post("/api/places")
+@api
+def get_places():
+    # Place names for trip start/end points, keyed "lat,lon" rounded to 3 decimals. Looks up for a few
+    # seconds at most; "pending" says how many keys to ask for again.
+    keys = body().get("keys")
+    if not isinstance(keys, list):
+        abort(400)
+    return jsonify(places.lookup(keys))
 
 
 @app.get("/api/fuel-prices")

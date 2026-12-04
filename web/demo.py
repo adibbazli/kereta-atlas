@@ -159,33 +159,38 @@ class DemoClient:
         return {"usedBytes": 1.2 * 1024 ** 3, "remainingBytes": 3.8 * 1024 ** 3}
 
     def trips(self, vin: str, range_start: int, range_end: int) -> List[Dict[str, Any]]:
-        now = min(time.time() * 1000, range_end)
         out = []
-        for i in range(200):
-            start = now - (i + 1) * 9 * 3600_000
-            if start < range_start:
-                break
-            mins = 12 + (i * 17) % 50
-            km = round(mins * 0.7, 1)
-            litres = round(km * (6.2 + (i * 7) % 30 / 10) / 100, 2)
+        for i, t in enumerate(_demo_drives(range_start, min(range_end, time.time() * 1000))):
+            (a_lat, a_lng), (b_lat, b_lng) = t["from"], t["to"]
+            litres = round(t["km"] * (6.2 + (i * 7) % 30 / 10) / 100, 2)
             # Refuelled with the engine running: the car reports fuel level start - end.
             if i % 11 == 4:
                 litres = round(litres - 32.0, 2)   # filled up: negative
             elif i % 11 == 9:
                 litres = round(litres - 0.9 * litres, 2)   # topped up a little: too small
             trip = map_trip({
-                "tripStartTime": start, "tripEndTime": start + mins * 60_000, "tripUseTimes": str(mins * 60_000),
-                "tripUseMiles": km, "avgSpeed": 42, "tripPowerCns": litres,
-                "tripStartLatitude": 3.139, "tripStartLongitude": 101.6869,
-                "tripEndLatitude": 3.139 + 0.002 * mins, "tripEndLongitude": 101.6869 + 0.0015 * mins,
+                "tripStartTime": t["start"], "tripEndTime": t["start"] + t["mins"] * 60_000,
+                "tripUseTimes": str(t["mins"] * 60_000), "tripUseMiles": t["km"],
+                "avgSpeed": round(t["km"] / t["mins"] * 60), "tripPowerCns": litres,
+                "tripStartLatitude": a_lat, "tripStartLongitude": a_lng, "tripEndLatitude": b_lat, "tripEndLongitude": b_lng,
             }, i)
             if trip:
                 out.append(trip)
-        return out
+        return sorted(out, key=lambda t: t["startedAt"], reverse=True)
 
     def trip_track(self, vin: str, start: int, end: int) -> List[Dict[str, float]]:
-        return [{"latitude": 3.139 + 0.0006 * i + 0.002 * (i % 7 == 0), "longitude": 101.6869 + 0.0004 * i * (1 + (i > 20))}
-                for i in range(40)]
+        # A gently curved line from the trip's start to its end.
+        for t in _demo_drives(start - 60_000, end):
+            if abs(t["start"] - start) < 60_000:
+                (a_lat, a_lng), (b_lat, b_lng) = t["from"], t["to"]
+                pts = []
+                for i in range(41):
+                    f = i / 40
+                    bend = 0.08 * f * (1 - f)
+                    pts.append({"latitude": a_lat + (b_lat - a_lat) * f + (b_lng - a_lng) * bend,
+                                "longitude": a_lng + (b_lng - a_lng) * f - (b_lat - a_lat) * bend})
+                return pts
+        return []
 
     def notices(self) -> List[Dict[str, Any]]:
         now = time.time() * 1000
@@ -199,3 +204,46 @@ class DemoClient:
         for n in _COMMAND_NOTICES:
             if n["id"] == notice_id:
                 n["isRead"] = True
+
+
+# -- demo driving: a household's weeks around Shah Alam, with day trips and a family visit up north --
+
+_HOME = (3.0733, 101.5185)      # Seksyen 14, Shah Alam
+_SCHOOL = (3.0727, 101.4954)    # Seksyen 7
+_OFFICE = (3.1478, 101.7123)    # Bukit Bintang, KL
+_SUBANG = (3.0757, 101.5866)    # SS 15, Subang Jaya
+_GROCER = (3.0870, 101.5330)    # Seksyen 13
+_GENTING = (3.4236, 101.7934)
+_IPOH = (4.5975, 101.0901)
+_KK = (4.7731, 100.9375)        # Kuala Kangsar
+_MYT = 8 * 3600_000             # the demo drives on Malaysian time
+_DAY = 86_400_000
+
+
+def _day_plan(day: int, weekday: int):
+    """(hour, minute, from, to, km, minutes) for one day. `day` counts days since the epoch, for variety."""
+    if weekday < 5:
+        plan = [(7, 10, _HOME, _SCHOOL, 4.2, 12), (7, 30, _SCHOOL, _OFFICE, 31.5, 46), (18, 15, _OFFICE, _HOME, 33.0, 58)]
+        if day % 3 == 0:
+            plan += [(20, 40, _HOME, _SUBANG, 11.8, 21), (22, 50, _SUBANG, _HOME, 12.1, 19)]
+        return plan
+    week = (day + 3) // 7
+    if week % 4 == 1:  # every fourth weekend: the family in Kuala Kangsar, via Ipoh
+        return ([(9, 0, _HOME, _IPOH, 196.0, 135), (12, 40, _IPOH, _KK, 49.5, 48)] if weekday == 5
+                else [(15, 10, _KK, _HOME, 247.0, 175)])
+    if weekday == 5:
+        return [(10, 5, _HOME, _GROCER, 5.1, 14), (11, 25, _GROCER, _HOME, 5.3, 15)]
+    if week % 4 == 3 and weekday == 6:  # a Sunday up to Genting, a fortnight after
+        return [(8, 30, _HOME, _GENTING, 74.5, 82), (17, 5, _GENTING, _HOME, 75.2, 88)]
+    return []
+
+
+def _demo_drives(range_start: float, range_end: float):
+    first = int((range_start + _MYT) // _DAY)
+    last = int((range_end + _MYT) // _DAY)
+    for day in range(max(first, last - 400), last + 1):
+        weekday = (day + 3) % 7  # 1 Jan 1970 was a Thursday
+        for h, m, a, b, km, mins in _day_plan(day, weekday):
+            start = day * _DAY - _MYT + (h * 60 + m) * 60_000
+            if range_start <= start <= range_end:
+                yield {"start": start, "from": a, "to": b, "km": km, "mins": mins}

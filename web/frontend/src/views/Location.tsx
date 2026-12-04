@@ -1,33 +1,17 @@
-import { ArrowLeft, ExternalLink, Fuel, MapPin, Route } from "lucide-react";
+import { ArrowLeft, ExternalLink, Fuel, MapPin } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { api, vinPath } from "../api";
 import { useCar } from "../car";
 import { MapView } from "../components/MapView";
 import { Card, Empty, Segmented, Spinner, Stat } from "../components/ui";
-import { ago, clock, dateTime, isoDate, n, rangeDays, shortDate } from "../format";
+import { ago, dateTime, isoDate, n, rangeDays, shortDate } from "../format";
 import { FuelCost } from "../components/FuelCost";
 import { ActivityCard, TripAverage, weekName } from "../components/TripWeek";
-import { cachedSessions } from "../sessions";
+import { fuelFlag, JourneyDetail, RecentTrips, TripsCard, useJourneys, useTripTitle } from "../components/Journeys";
+import type { Journey } from "../journeys";
 import { fuelBasis, tripFuel, type FuelBasis } from "../fuel";
 import type { Location as Loc, Trip, TripRange } from "../types";
-
-/** Readings the server set aside (see web/proton/mappers.py check_trip_fuel). "missing" is just no data. */
-const FUEL_FLAG: Record<"refuel" | "low" | "high", { tag: string; why: string }> = {
-  refuel: {
-    tag: "refuelled",
-    why: "The car reported a negative amount, which happens when you refuel with the engine running. It measures fuel as tank level at the start minus tank level at the end.",
-  },
-  low: {
-    tag: "fuel reading too low",
-    why: "The car reported less fuel than this distance could use. That usually means a top-up during the trip cancelled out part of what was burnt.",
-  },
-  high: {
-    tag: "fuel reading too high",
-    why: "The car reported more fuel than this distance and time could use, so the reading is likely a sensor glitch.",
-  },
-};
-const fuelFlag = (t: Trip) => (t.fuelFlag && t.fuelFlag !== "missing" ? FUEL_FLAG[t.fuelFlag] : null);
 
 const basisLabel = (b: FuelBasis) =>
   `${n(b.lPer100km, 1)} L/100 km (${b.source === "car" ? "the car’s average" : "this range’s measured average"})`;
@@ -48,10 +32,12 @@ export function Location() {
   const { status, trips, history } = useCar();
   const [activity, setActivity] = useState(onActivity);
   const [trip, setTrip] = useState<Trip | null>(null);
+  const [journey, setJourney] = useState<Journey | null>(null);
   useEffect(() => {
     const on = () => {
       setActivity(onActivity());
       setTrip(null);
+      setJourney(null);
     };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
@@ -63,12 +49,21 @@ export function Location() {
   if (!status) return null;
   // Refuel trips are estimated from the car's average, else the measured average of the trips at hand.
   const basis = fuelBasis(status.status.avgFuelLPer100km, history.data ?? trips.data);
-  if (trip) return <TripDetail trip={trip} basis={basis} onBack={() => setTrip(null)} />;
-  if (activity) return <Activity basis={basis} onBack={() => open(false)} onTrip={setTrip} />;
+  const show = (j: Journey) => {
+    setJourney(j);
+    window.scrollTo({ top: 0 });
+  };
+  if (trip) return <TripDetail trip={trip} basis={basis} backLabel={journey ? "Trip" : "Trip activity"} onBack={() => setTrip(null)} />;
+  if (journey)
+    return (
+      <JourneyDetail journey={journey} basis={basis} backLabel={activity ? "Trip activity" : "Location"} onBack={() => setJourney(null)} onTrip={setTrip} />
+    );
+  if (activity) return <Activity basis={basis} onBack={() => open(false)} onJourney={show} />;
 
   return (
     <div className="stack">
       <ParkedAt loc={status.location} />
+      <RecentTrips basis={basis} onOpen={show} onAll={() => open(true)} />
       <TripAverage onOpen={() => open(true)} />
     </div>
   );
@@ -102,9 +97,8 @@ function ParkedAt({ loc }: { loc: Loc | null }) {
 }
 
 /** Everything about trips: the weekly chart, then the date range and what it covers (fuel, BUDI95 cost, the trips). */
-function Activity({ basis, onBack, onTrip }: { basis: FuelBasis | null; onBack: () => void; onTrip: (t: Trip) => void }) {
-  const { vehicle, trips, loadTrips } = useCar();
-  const sessions = useMemo(() => (trips.data ? cachedSessions(vehicle.vin, trips.data) : []), [vehicle.vin, trips.data]);
+function Activity({ basis, onBack, onJourney }: { basis: FuelBasis | null; onBack: () => void; onJourney: (j: Journey) => void }) {
+  const { trips, loadTrips } = useCar();
   useEffect(() => {
     if (!trips.data && !trips.loading && !trips.error) loadTrips();
   }, [trips, loadTrips]);
@@ -124,61 +118,22 @@ function Activity({ basis, onBack, onTrip }: { basis: FuelBasis | null; onBack: 
 
       {trips.data && trips.data.length > 0 && <FuelCost trips={trips.data} range={trips.range} basis={basis} />}
 
-      <Card title={<><Route size={16} /> Trips · {rangeLabel(trips.range)}</>}>
-        {trips.loading && !trips.data ? (
-          <Spinner />
-        ) : trips.error ? (
-          <p className="error">{trips.error}</p>
-        ) : !trips.data?.length ? (
-          <Empty>No trips in this range.</Empty>
-        ) : (
-          <div className="sessions">
-            {sessions.map((s) => (
-              <section key={s.key} className="session">
-                <header className="session-head">
-                  <strong>
-                    {dateTime(s.startedAt)}
-                    {s.endedAt && <> – {clock(s.endedAt)}</>}
-                  </strong>
-                  <span className="muted small">
-                    {s.trips.length} {s.trips.length === 1 ? "trip" : "trips"} · {n(s.km, 1)} km · {n(s.minutes)} min
-                  </span>
-                </header>
-                <ul className="list">
-                  {s.trips.map((t) => (
-                    <li key={t.id}>
-                      <button className="list-row" onClick={() => onTrip(t)}>
-                        <span>{clock(t.startedAt)}</span>
-                        <span className="muted">
-                          {n(t.distanceKm, 1)} km · {n(t.durationMin)} min
-                          <TripFuelText trip={t} basis={basis} />
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
-        )}
-      </Card>
+      <TripsCard
+        title={<>Trips · {rangeLabel(trips.range)}</>}
+        trips={trips.data}
+        loading={trips.loading}
+        error={trips.error}
+        basis={basis}
+        onOpen={onJourney}
+      />
     </div>
   );
 }
 
-function TripFuelText({ trip, basis }: { trip: Trip; basis: FuelBasis | null }) {
-  const f = tripFuel(trip, basis);
-  const flag = fuelFlag(trip);
-  return (
-    <>
-      {f && <> · {f.estimated ? "≈ " : ""}{n(f.litres, 1)} L</>}
-      {flag && <> · <span className="warn-text">{flag.tag}</span></>}
-    </>
-  );
-}
-
-function TripDetail({ trip, basis, onBack }: { trip: Trip; basis: FuelBasis | null; onBack: () => void }) {
-  const { vehicle } = useCar();
+function TripDetail({ trip, basis, backLabel, onBack }: { trip: Trip; basis: FuelBasis | null; backLabel: string; onBack: () => void }) {
+  const { vehicle, history, trips } = useCar();
+  const { home } = useJourneys(undefined, history.data ?? trips.data);
+  const title = useTripTitle(trip, home);
   const [points, setPoints] = useState<Loc[] | null>(null);
   const [error, setError] = useState<string>();
   useEffect(() => {
@@ -194,9 +149,12 @@ function TripDetail({ trip, basis, onBack }: { trip: Trip; basis: FuelBasis | nu
   return (
     <div className="stack">
       <button className="link" onClick={onBack}>
-        <ArrowLeft size={16} /> Trip activity
+        <ArrowLeft size={16} /> {backLabel}
       </button>
-      <h2 className="title">{dateTime(trip.startedAt)}</h2>
+      <div>
+        <h2 className="title">{title}</h2>
+        <p className="muted small">{dateTime(trip.startedAt)}</p>
+      </div>
       <div className="grid stats">
         <Stat label="Distance" value={`${n(trip.distanceKm, 1)} km`} />
         <Stat label="Duration" value={`${n(trip.durationMin)} min`} />

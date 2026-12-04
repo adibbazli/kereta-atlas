@@ -96,6 +96,9 @@ export type Trip = {
   fuelReportedL?: number | null;
   /** Why fuelUsedL is empty: no reading, refuel (negative), low or high (implausible). */
   fuelFlag?: "missing" | "refuel" | "low" | "high" | null;
+  /** Where the engine went on and off, when the car reported it. */
+  start?: Location | null;
+  end?: Location | null;
 };
 
 /**
