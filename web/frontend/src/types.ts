@@ -103,9 +103,10 @@ export type Trip = {
 
 /**
  * Trip filter. Presets are relative to today, so Refresh keeps them current. Dates are local YYYY-MM-DD.
- * "week" is a Monday-start calendar week: this one (up to today), or `back` weeks earlier.
+ * "week", "month" and "quarter" are calendar periods (Monday-start weeks; Jan–Mar, Apr–Jun, …): the current one
+ * up to today, or the one `back` periods earlier.
  */
-export type TripRange = { preset: "week" | "30" | "90" | "custom"; from: string; to: string; back?: number };
+export type TripRange = { preset: "week" | "month" | "quarter" | "custom"; from: string; to: string; back?: number };
 
 /** Weekly pump prices from data.gov.my, RM per litre. `date` is the first day each price applies. */
 export type FuelPrices = {

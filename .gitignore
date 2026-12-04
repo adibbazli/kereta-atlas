@@ -41,3 +41,6 @@ app-example
 
 # server runtime state (sessions, passcode, cached data) — never commit
 web/instance/
+
+# web backend virtualenv (see web/README.md)
+web/.venv/

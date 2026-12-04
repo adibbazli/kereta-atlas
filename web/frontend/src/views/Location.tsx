@@ -5,9 +5,9 @@ import { api, vinPath } from "../api";
 import { useCar } from "../car";
 import { MapView } from "../components/MapView";
 import { Card, Empty, Segmented, Spinner, Stat } from "../components/ui";
-import { ago, dateTime, isoDate, n, rangeDays, shortDate } from "../format";
+import { ago, dateTime, isoDate, isPeriod, n, periodBounds, rangeDays, shortDate } from "../format";
 import { FuelCost } from "../components/FuelCost";
-import { ActivityCard, TripAverage, weekName } from "../components/TripWeek";
+import { ActivityCard, periodName, TripAverage } from "../components/TripWeek";
 import { fuelFlag, JourneyDetail, RecentTrips, TripsCard, useJourneys, useTripTitle } from "../components/Journeys";
 import type { Journey } from "../journeys";
 import { fuelBasis, tripFuel, type FuelBasis } from "../fuel";
@@ -17,9 +17,9 @@ const basisLabel = (b: FuelBasis) =>
   `${n(b.lPer100km, 1)} L/100 km (${b.source === "car" ? "the car’s average" : "this range’s measured average"})`;
 
 const PRESETS: { value: TripRange["preset"]; label: string }[] = [
-  { value: "week", label: "This week" },
-  { value: "30", label: "30 days" },
-  { value: "90", label: "90 days" },
+  { value: "week", label: "Week" },
+  { value: "month", label: "Month" },
+  { value: "quarter", label: "Quarter" },
   { value: "custom", label: "Custom" },
 ];
 const MAX_DAYS = 366;
@@ -63,8 +63,8 @@ export function Location() {
   return (
     <div className="stack">
       <ParkedAt loc={status.location} />
-      <RecentTrips basis={basis} onOpen={show} onAll={() => open(true)} />
       <TripAverage onOpen={() => open(true)} />
+      <RecentTrips basis={basis} onOpen={show} onAll={() => open(true)} />
     </div>
   );
 }
@@ -182,8 +182,11 @@ function TripDetail({ trip, basis, backLabel, onBack }: { trip: Trip; basis: Fue
 }
 
 function rangeLabel(r: TripRange) {
-  if (r.preset === "week") return weekName(r.back ?? 0).toLowerCase();
-  if (r.preset !== "custom") return `last ${r.preset} days`;
+  if (isPeriod(r.preset)) {
+    // "this week", "last month", "3 weeks ago", but "September 2026" and "Q2 2026" keep their capitals.
+    const name = periodName(r.preset, r.back ?? 0, periodBounds(r.preset, r.back ?? 0).start);
+    return /^(This|Last) /.test(name) ? name.toLowerCase() : name;
+  }
   return r.from === r.to ? shortDate(r.from) : `${shortDate(r.from)} – ${shortDate(r.to)}`;
 }
 

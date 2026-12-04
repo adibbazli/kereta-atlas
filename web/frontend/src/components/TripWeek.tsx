@@ -3,14 +3,12 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode
 
 import { addDays, barDays, change, duration, periodStats, spanLabel, weekLabel, weekStart, weekStats, type Metric, type Stats } from "../activity";
 import { useCar } from "../car";
-import { n, rangeMs } from "../format";
+import { isPeriod, n, periodBounds, rangeMs, type Period } from "../format";
 import { fuelBasis } from "../fuel";
 import type { TripRange } from "../types";
 import { Card, Segmented, Spinner } from "./ui";
 import { fmtMetric, WeekChart } from "./WeekChart";
 
-/** How far back the activity chart can be swiped. */
-const MAX_WEEKS_BACK = 52;
 /** Horizontal drag, in px, that turns the week. */
 const SWIPE_PX = 50;
 
@@ -132,42 +130,59 @@ export function TripAverage({ onOpen }: { onOpen: () => void }) {
 }
 
 /**
- * Trip activity chart, following the date range: 7 days shows one Monday-start week (a bar per day, swipe for
- * earlier weeks); 30, 90 and custom ranges show a bar per week of the range (W1, W2, …).
+ * Trip activity chart, following the date range. Week shows a bar per day; Month and Quarter a bar per week
+ * (W1, W2, …). All three swipe to earlier periods. A custom range shows its weeks and doesn't swipe.
  */
 export function ActivityCard({ range, onRangeChange }: { range: TripRange; onRangeChange: (r: TripRange) => void }) {
   const [metric, setMetric] = useState<Metric>("km");
-  return range.preset === "week" ? (
-    <WeekView back={range.back ?? 0} setBack={(back) => onRangeChange({ ...range, back })} metric={metric} setMetric={setMetric} />
+  return isPeriod(range.preset) ? (
+    <CalendarView period={range.preset} back={range.back ?? 0} setBack={(back) => onRangeChange({ ...range, back })} metric={metric} setMetric={setMetric} />
   ) : (
     <PeriodView range={range} metric={metric} setMetric={setMetric} />
   );
 }
 
-export const weekName = (back: number) => (back === 0 ? "This week" : back === 1 ? "Last week" : `${back} weeks ago`);
+/** How far back each period can be swiped. */
+const MAX_BACK: Record<Period, number> = { week: 52, month: 24, quarter: 8 };
 
-/** "This week" range: the week's chart. Swiping moves the whole range (totals, cost, trip list) a week at a time. */
-function WeekView({ back, setBack, metric, setMetric }: { back: number; setBack: (b: number) => void; metric: Metric; setMetric: (m: Metric) => void }) {
-  const [day, setDay] = useState<number | null>(null);
+/** "This week", "Last month", "3 weeks ago", "September 2026", "Q2 2026". `start` is the period's first day. */
+export function periodName(p: Period, back: number, start: number) {
+  if (back === 0) return `This ${p}`;
+  if (back === 1) return `Last ${p}`;
+  const d = new Date(start);
+  if (p === "week") return `${back} weeks ago`;
+  if (p === "month") return d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  return `Q${Math.floor(d.getMonth() / 3) + 1} ${d.getFullYear()}`;
+}
+
+/** A calendar period's chart. Swiping moves the whole range (totals, cost, trip list) one period at a time. */
+function CalendarView({ period, back, setBack, metric, setMetric }: {
+  period: Period; back: number; setBack: (b: number) => void; metric: Metric; setMetric: (m: Metric) => void;
+}) {
+  const [sel, setSel] = useState<number | null>(null);
   const [slide, setSlide] = useState<"older" | "newer" | null>(null);
   const now = Date.now();
-  const start = addDays(weekStart(now), -7 * back);
-  // The week before is needed for the comparison.
-  const { history, basis, covered } = useHistory(addDays(start, -7));
+  const { start, end } = periodBounds(period, back, now);
+  const before = periodBounds(period, back + 1, now);
+  // The period before is needed for the comparison.
+  const { history, basis, covered } = useHistory(before.start);
   const { cur, prev } = useMemo(() => {
     const trips = history.data ?? [];
-    return { cur: weekStats(trips, start, basis, now), prev: weekStats(trips, addDays(start, -7), basis, now) };
+    return period === "week"
+      ? { cur: weekStats(trips, start, basis, now), prev: weekStats(trips, before.start, basis, now) }
+      : { cur: periodStats(trips, start, end, basis, now), prev: periodStats(trips, before.start, before.end, basis, now) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [history.data, start, basis]);
+  }, [history.data, period, start, end, basis]);
+  useEffect(() => setSel(null), [period]);
 
   const go = (dir: "older" | "newer") => {
-    if (dir === "older" ? back >= MAX_WEEKS_BACK : back <= 0) return;
+    if (dir === "older" ? back >= MAX_BACK[period] : back <= 0) return;
     setBack(back + (dir === "older" ? 1 : -1));
     setSlide(dir);
-    setDay(null);
+    setSel(null);
   };
 
-  // Swipe: dragging the chart right reveals the earlier week on its left, like scrolling back along a timeline.
+  // Swipe: dragging the chart right reveals the earlier period on its left, like scrolling back along a timeline.
   const drag = useRef<{ x: number; y: number; on: boolean; moved: boolean } | null>(null);
   const [dx, setDx] = useState(0);
   const onDown = (e: PointerEvent) => {
@@ -184,7 +199,7 @@ function WeekView({ back, setBack, metric, setMetric }: { back: number; setBack:
       d.on = d.moved = true;
       e.currentTarget.setPointerCapture(e.pointerId);
     }
-    // Resist past the newest week.
+    // Resist past the current period.
     setDx(back === 0 && ddx < 0 ? ddx / 4 : ddx);
   };
   const onUp = () => {
@@ -198,14 +213,14 @@ function WeekView({ back, setBack, metric, setMetric }: { back: number; setBack:
     setTimeout(() => (drag.current = null), 0);
   };
 
-  const title = weekName(back);
+  const cut = partialWeeks(cur);
 
   return (
     <Card title={<><BarChart3 size={16} /> Activity</>}>
       <div className="stack-sm">
         <div className="week-title">
-          <strong>{title}</strong>
-          <span className="muted small">{weekLabel(start)}</span>
+          <strong>{periodName(period, back, start)}</strong>
+          <span className="muted small">{period === "week" ? weekLabel(start) : spanLabel(start, end)}</span>
         </div>
         <Segmented ariaLabel="Chart shows" value={metric} onChange={setMetric} options={METRICS} />
 
@@ -217,33 +232,42 @@ function WeekView({ back, setBack, metric, setMetric }: { back: number; setBack:
           onPointerCancel={onUp}
           onClickCapture={(e) => drag.current?.moved && e.stopPropagation()}
           tabIndex={0}
-          aria-label="Week chart. Left and right arrow keys change the week."
+          aria-label={`${period} chart. Left and right arrow keys change the ${period}.`}
           onKeyDown={(e) => {
             if (e.key === "ArrowLeft") go("older");
             else if (e.key === "ArrowRight") go("newer");
           }}
         >
           <div
-            key={start}
+            key={`${period}-${start}`}
             className={`swipe-pane${dx ? " dragging" : ""}${slide && !dx ? ` slide-${slide}` : ""}`}
             style={dx ? { transform: `translateX(${dx}px)` } : undefined}
           >
             {!covered ? (
               history.error ? <p className="error">{history.error} Press Refresh to try again.</p> : <div className="center-pad"><Spinner /></div>
             ) : (
-              <ChartBody cur={cur} prev={prev} metric={metric} selected={day} onSelect={setDay} deltaLabel="from the week before" />
+              <ChartBody cur={cur} prev={prev} metric={metric} selected={sel} onSelect={setSel} deltaLabel={`from the ${period} before`} />
             )}
           </div>
         </div>
-        {covered && <BarReadout stats={cur} index={day} />}
-        <p className="muted small">Swipe the chart right for earlier weeks, left to come back. Everything below follows the week shown.</p>
-
+        {covered && <BarReadout stats={cur} index={sel} />}
+        <p className="muted small">
+          {period !== "week" && <>One bar per week, Monday to Sunday. The dashed line is the average week.{cut} </>}
+          Swipe the chart right for earlier {period}s, left to come back. Everything below follows the {period} shown.
+        </p>
       </div>
     </Card>
   );
 }
 
-/** 30 / 90 days or a custom range: a bar per week, against the same number of days just before the range. */
+/** " W1 and W5 are partial weeks." for week bars cut by the range's edges, else "". */
+function partialWeeks(s: Stats) {
+  if (s.unit !== "week") return "";
+  const ends = [s.bars[0], s.bars[s.bars.length - 1]].filter((b, i, a) => barDays(b) < 7 && a.indexOf(b) === i).map((b) => b.label);
+  return ends.length ? ` ${ends.join(" and ")} ${ends.length === 1 ? "is a partial week" : "are partial weeks"}.` : "";
+}
+
+/** A custom range: a bar per week, against the same number of days just before the range. */
 function PeriodView({ range, metric, setMetric }: { range: TripRange; metric: Metric; setMetric: (m: Metric) => void }) {
   const [sel, setSel] = useState<number | null>(null);
   const now = Date.now();
@@ -260,14 +284,12 @@ function PeriodView({ range, metric, setMetric }: { range: TripRange; metric: Me
   }, [history.data, start, end, prevStart, basis]);
   useEffect(() => setSel(null), [start, end]);
 
-  const first = cur.bars[0], last = cur.bars[cur.bars.length - 1];
-  const cut = [first, last].filter((b, i, a) => barDays(b) < 7 && a.indexOf(b) === i).map((b) => b.label);
 
   return (
     <Card title={<><BarChart3 size={16} /> Activity</>}>
       <div className="stack-sm">
         <div className="week-title">
-          <strong>{range.preset === "custom" ? `${days} ${days === 1 ? "day" : "days"}` : `Last ${range.preset} days`}</strong>
+          <strong>{days} {days === 1 ? "day" : "days"}</strong>
           <span className="muted small">{spanLabel(start, end)}</span>
         </div>
         <Segmented ariaLabel="Chart shows" value={metric} onChange={setMetric} options={METRICS} />
@@ -281,12 +303,11 @@ function PeriodView({ range, metric, setMetric }: { range: TripRange; metric: Me
               metric={metric}
               selected={sel}
               onSelect={setSel}
-              deltaLabel={range.preset === "custom" ? `from the ${days} days before` : `from the previous ${days} days`}
+              deltaLabel={`from the ${days} days before`}
             />
             <BarReadout stats={cur} index={sel} />
             <p className="muted small">
-              One bar per week, Monday to Sunday. The dashed line is the average week.
-              {cut.length > 0 && ` ${cut.join(" and ")} ${cut.length === 1 ? "is a partial week" : "are partial weeks"}.`}
+              One bar per week, Monday to Sunday. The dashed line is the average week.{partialWeeks(cur)}
             </p>
           </>
         )}
